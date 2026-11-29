@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ section_title }}{% endblock %}
+{% block page_title %}{{ section_title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ section_title }}</h1>
+    <div class="muted">Welcome: <strong>{% if current_employee %}{{ current_employee.name }} (ID {{ current_employee.id }}){% else %}{{ user.username }}{% endif %}</strong></div></div>
+  <div class="actions"><button class="btn secondary" id="refresh">Refresh</button></div>
+</div>
+<div class="grid grid-3">
+  <div class="card">
+    <div class="card-title">Select Your Job <span class="sub" id="waiting-count"></span></div>
+    <div id="waiting"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Order Details</div>
+    <div id="detail"><p class="muted">Click a job to see its details.</p></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Pending Works <span class="sub">finish your job</span></div>
+    <div id="started"></div>
+    <div class="card-title mt-2">Finished Works</div>
+    <div id="finished"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const SECTION = "{{ section }}";
+  const base = "/api/production/" + SECTION + "/";
+
+  let details = {};
+  function showDetail(id) {
+    const o = details[id];
+    if (!o) { App.$("#detail").innerHTML = '<p class="muted">Order #' + id + "</p>"; return; }
+    App.$("#detail").innerHTML = '<dl class="kv"><dt>ID</dt><dd>' + o.id + "</dd><dt>Customer Name</dt><dd>" + App.esc(o.customer_name) +
+      "</dd><dt>Order Name</dt><dd>" + App.esc(o.job_title) + "</dd><dt>Copies</dt><dd>" + o.copies + "</dd><dt>Phone</dt><dd>" + App.esc(o.customer_phone) +
+      "</dd><dt>Date of Delivery</dt><dd>" + App.date(o.delivery_date) + "</dd><dt>Order description</dt><dd>" + App.esc(o.description) + "</dd></dl>" +
+      '<div class="form-actions"><a class="btn secondary" target="_blank" href="/print/work-order/' + o.id + '/">Work Order Sheet</a></div>';
+  }
+
+  async function take(row) {
+    if (!(await App.confirmBox("Are you ready to do this job?\nIf you click OK the job will be allotted to you.", { okText: "Take Job" }))) return;
+    try { const r = await App.api(base + "take/", { method: "POST", data: { order_id: row.id } }); App.ok(r.detail); load(); }
+    catch (err) { App.fail(err); }
+  }
+  async function finish(row) {
+    if (!(await App.confirmBox("Are you sure you want to finish this job?", { okText: "Finish Job" }))) return;
+    try { const r = await App.api(base + "finish/", { method: "POST", data: { order_id: row.order } }); App.ok(r.detail); load(); }
+    catch (err) { App.fail(err); }
+  }
+
+  async function load() {
+    try {
+      const d = await App.api(base);
+      details = d.orders || {};
+      App.$("#waiting-count").textContent = d.waiting.length + " waiting";
+      App.renderTable(App.$("#waiting"), {
+        rows: d.waiting, scroll: true, empty: "No jobs waiting.",
+        columns: [{ key: "id", label: "ID" }, { key: "job_title", label: "Order Name" }, { key: "copies", label: "Copies", num: true },
+          { label: "", render: () => '<div class="row-actions"><button class="btn sm" data-action="take">Take</button></div>' }],
+        onRowClick: (r) => showDetail(r.id),
+        onAction: (a, r) => take(r),
+      });
+      App.renderTable(App.$("#started"), {
+        rows: d.started, empty: "No jobs in progress.",
+        columns: [{ key: "order", label: "ID" }, { key: "job_title", label: "Order Name" },
+          { label: "", render: () => '<div class="row-actions"><button class="btn sm success" data-action="finish">Finish</button></div>' }],
+        onRowClick: (r) => showDetail(r.order),
+        onAction: (a, r) => finish(r),
+      });
+      App.renderTable(App.$("#finished"), {
+        rows: d.finished, scroll: true, empty: "Nothing finished yet.",
+        columns: [{ key: "order", label: "ID" }, { key: "job_title", label: "Order Name" }, { label: "Finished", render: (r) => App.dateTime(r.finished_at) }],
+        onRowClick: (r) => showDetail(r.order),
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#refresh").onclick = load;
+  load();
+})();
+</script>
+{% endblock %}

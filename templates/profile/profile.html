@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}My Profile{% endblock %}
+{% block page_title %}My Profile{% endblock %}
+{% block head %}
+<style>
+  .profile-head { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+  .profile-head .big-avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--primary-50); color: var(--primary-700);
+    display: grid; place-items: center; font-size: 1.6rem; font-weight: 700; flex: 0 0 auto; }
+  .profile-head h2 { margin: 0; }
+  #view dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .55rem 1.4rem; margin: 0; }
+  #view dt { color: var(--muted); }
+  #view dd { margin: 0; font-weight: 600; white-space: pre-line; word-break: break-word; }
+  .only-employee[hidden], .form-actions [hidden] { display: none !important; }
+</style>
+{% endblock %}
+{% block content %}
+<div style="max-width:760px;margin:0 auto">
+  <div class="card">
+    <div class="profile-head">
+      <div class="big-avatar" id="avatar">?</div>
+      <div><h2 id="p-name">…</h2><div class="muted" id="p-role"></div></div>
+    </div>
+
+    <div id="view">
+      <dl>
+        <dt class="only-employee">Employee ID</dt><dd class="only-employee" data-show="employee_id"></dd>
+        <dt>User Name</dt><dd data-show="username"></dd>
+        <dt>Department</dt><dd data-show="role"></dd>
+        <dt class="only-employee">Phone</dt><dd class="only-employee" data-show="phone"></dd>
+        <dt>Email</dt><dd data-show="email"></dd>
+        <dt class="only-employee">Address</dt><dd class="only-employee" data-show="address"></dd>
+        <dt>Last login</dt><dd data-show="last_login"></dd>
+      </dl>
+      <div class="form-actions">
+        <a class="btn secondary" href="/profile/password/">Change Password</a>
+        <button class="btn" type="button" id="edit-btn">Edit Profile</button>
+      </div>
+    </div>
+
+    <form id="edit" hidden>
+      <div class="grid grid-2">
+        <div class="field"><label for="f-name">Name</label><input id="f-name" name="name" required maxlength="150"></div>
+        <div class="field"><label for="f-username">User Name</label><input id="f-username" name="username" required maxlength="150" autocomplete="username"></div>
+        <div class="field only-employee"><label for="f-phone">Phone</label><input id="f-phone" name="phone" type="tel" maxlength="40"></div>
+        <div class="field"><label for="f-email">Email</label><input id="f-email" name="email" type="email"></div>
+        <div class="field span-2 only-employee"><label for="f-address">Address</label><textarea id="f-address" name="address" rows="3"></textarea></div>
+      </div>
+      <p class="muted small mb-0">Your department and employee ID can only be changed by an Admin.</p>
+      <div class="form-actions">
+        <button class="btn secondary" type="button" id="cancel-btn">Cancel</button>
+        <button class="btn" type="submit">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const view = App.$("#view"), form = App.$("#edit");
+  let data = null;
+  function show(d) {
+    data = d;
+    App.$("#p-name").textContent = d.name;
+    App.$("#p-role").textContent = d.role + " · " + d.username;
+    App.$("#avatar").textContent = (d.name || d.username || "?").charAt(0).toUpperCase();
+    App.$$("[data-show]", view).forEach((el) => {
+      const k = el.dataset.show;
+      el.textContent = k === "last_login" ? (d[k] ? App.dateTime(d[k]) : "–") : (d[k] === null || d[k] === "" ? "–" : d[k]);
+    });
+    App.$$(".only-employee").forEach((el) => { el.hidden = !d.is_employee; });
+    // the name in the top right corner too
+    const who = App.$(".topbar .user-name"); if (who) who.textContent = d.name;
+  }
+  function editMode(on) {
+    view.hidden = on; form.hidden = !on;
+    if (on) { App.fillForm(form, data); App.$("#f-name").focus(); }
+  }
+  App.$("#edit-btn").onclick = () => editMode(true);
+  App.$("#cancel-btn").onclick = () => editMode(false);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$('button[type="submit"]', form);
+    App.busy(btn, true);
+    try {
+      const r = await App.api("/api/profile/", { method: "PUT", data: App.readForm(form) });
+      show(r); editMode(false); App.ok(r.detail);
+    } catch (err) { App.fail(err); }
+    finally { App.busy(btn, false); }
+  });
+  App.api("/api/profile/").then((d) => { show(d); if (App.params().get("edit")) editMode(true); }).catch(App.fail);
+})();
+</script>
+{% endblock %}

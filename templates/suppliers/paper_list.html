@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Paper Suppliers{% endblock %}
+{% block page_title %}Paper Suppliers{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Paper Suppliers</h1><div class="actions"><a class="btn" href="/suppliers/paper/new/">+ Add Supplier / Product</a></div></div>
+<div class="card">
+  <div class="toolbar">
+    <input list="dl-families" id="family" placeholder="Family" style="max-width:200px">
+    <input list="dl-papers" id="paper" placeholder="Paper" style="max-width:200px">
+    <input type="search" class="search" id="search" placeholder="Supplier name or ID">
+    <button class="btn secondary" id="refresh">Refresh</button>
+  </div>
+  <div id="table"></div>
+</div>
+<datalist id="dl-families"></datalist><datalist id="dl-papers"></datalist>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const P = App.params();
+  if (P.get("supplier")) App.$("#search").value = P.get("supplier");
+  let catalog = [];
+  async function lookups() {
+    const c = await App.api("/api/suppliers/paper/catalog/");
+    catalog = c.items; App.setOptions("#dl-families", c.families); App.setOptions("#dl-papers", c.papers);
+  }
+  App.$("#family").addEventListener("change", () => {
+    const f = App.$("#family").value.toLowerCase();
+    App.setOptions("#dl-papers", [...new Set(catalog.filter((x) => !f || x.family.toLowerCase() === f).map((x) => x.paper))]);
+    load();
+  });
+  async function load() {
+    try {
+      const q = "?family=" + encodeURIComponent(App.$("#family").value) + "&paper=" + encodeURIComponent(App.$("#paper").value) + "&search=" + encodeURIComponent(App.$("#search").value);
+      const rows = await App.api("/api/suppliers/paper/" + q);
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No paper suppliers found.",
+        columns: [{ key: "supplier_id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "id", label: "Product ID" },
+          { key: "family", label: "Family" }, { key: "paper", label: "Paper" }, { key: "gsm", label: "GSM" }, { key: "unit", label: "Unit" },
+          { label: "Rate", num: true, render: (r) => App.money(r.cost) }, { key: "note", label: "Description" }],
+        onRowClick: (r) => { window.location = "/suppliers/paper/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#paper").addEventListener("change", load);
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").onclick = () => { ["#family", "#paper", "#search"].forEach((s) => App.$(s).value = ""); lookups(); load(); };
+  lookups(); load();
+})();
+</script>
+{% endblock %}

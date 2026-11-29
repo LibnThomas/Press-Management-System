@@ -1,0 +1,320 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Print Estimate{% endblock %}
+{% block page_title %}Print Estimate{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Print Estimate</h1><div class="muted">Cost calculator for multi-page jobs (books, magazines) and single sheets. Paper prices come from the Paper Selling Price list.</div></div>
+  <div class="actions">
+    <a class="btn secondary" href="/suppliers/paper-prices/" target="_blank">Add Paper Price</a>
+    <button class="btn secondary" id="reload-prices">Reload Prices</button>
+    <button class="btn danger" id="clear-all">Clear</button>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  <!-- ======================= MULTIPAGES ======================= -->
+  <div>
+    <div class="card">
+      <div class="card-title">Multipages <span class="sub">cover + inner pages</span></div>
+      <div class="grid grid-2 mb-1">
+        <div class="field"><label>Total Copies</label><input type="number" id="mp-copies" min="0" step="1" value="0"></div>
+        <div class="field"><label>Cover Size</label>
+          <div class="input-group"><select id="mp-size-pick"><option value="">Custom</option><option value="4">A3</option><option value="8">A4</option><option value="16">A5</option><option value="32">A6</option></select>
+            <input type="number" id="mp-size" min="0" step="1" value="0" title="Pages per form"></div>
+          <span class="hint">Pages per form (A3=4, A4=8, A5=16, A6=32)</span></div>
+      </div>
+      <div class="tabs">
+        <button class="active" data-tab="mp-cover">Cover</button>
+        <button data-tab="mp-innerc">Inner Colour</button>
+        <button data-tab="mp-innerbw">Inner B &amp; W</button>
+      </div>
+      <div class="tab-panel active" id="mp-cover"></div>
+      <div class="tab-panel" id="mp-innerc"></div>
+      <div class="tab-panel" id="mp-innerbw"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Design &amp; Finishing</div>
+      <table class="calc-table" id="design">
+        <thead><tr><th></th><th>Nos.</th><th>Price</th><th>Cost</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="calc-total"><span>Total</span><strong>₹ <span id="design-total">0.00</span></strong></div>
+    </div>
+
+    <div class="card">
+      <div class="calc-total mt-0" style="border:0;padding:0">
+        <span class="readout">Grand Total</span>
+        <span><strong style="font-size:1.6rem">₹ <span id="grand">0.00</span></strong>
+          <span class="muted">@ ₹<span id="per-copy">0.00</span> per copy</span></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= SINGLE SHEET ======================= -->
+  <div>
+    <div class="card">
+      <div class="card-title">Single Sheet</div>
+      <div class="tabs">
+        <button class="active" data-tab="ss-ssc">Single Side Colour</button>
+        <button data-tab="ss-ssbw">Single Side B &amp; W</button>
+        <button data-tab="ss-dsc">Double Side Colour</button>
+        <button data-tab="ss-dsbw">Double Side B &amp; W</button>
+      </div>
+      <div class="tab-panel active" id="ss-ssc"></div>
+      <div class="tab-panel" id="ss-ssbw"></div>
+      <div class="tab-panel" id="ss-dsc"></div>
+      <div class="tab-panel" id="ss-dsbw"></div>
+    </div>
+    <div class="card paper-guide">
+      <style>
+        .paper-guide .switch-row { display: flex; align-items: center; justify-content: center; gap: .6rem; margin-bottom: .9rem; cursor: pointer; font-weight: 600; color: var(--primary-700); user-select: none; }
+        .paper-guide .switch { position: relative; width: 44px; height: 24px; flex: 0 0 auto; }
+        .paper-guide .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+        .paper-guide .switch .slider { position: absolute; inset: 0; border-radius: 99px; background: #cfd3e0; transition: background .2s; pointer-events: none; }
+        .paper-guide .switch .slider::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+        .paper-guide .switch input:checked + .slider { background: var(--primary); }
+        .paper-guide .switch input:checked + .slider::before { transform: translateX(20px); }
+        .paper-guide .switch input:focus-visible + .slider { box-shadow: 0 0 0 3px rgba(142, 36, 170, .3); }
+        .paper-guide img { display: block; width: 100%; height: auto; margin: 0 auto; }
+        .paper-guide #paper-guide-anim { max-width: 600px; }
+        .paper-guide img[hidden] { display: none; }
+      </style>
+      <label class="switch-row" for="paper-guide-toggle">
+        <span class="switch"><input type="checkbox" id="paper-guide-toggle" role="switch" aria-label="Paper size guide animation"><span class="slider"></span></span>
+        <span>Paper size guide</span>
+      </label>
+      <img id="paper-guide-anim" data-src="{% static 'img/paper_fold.gif' %}?v=3" alt="Animation: a Demy sheet folds top to bottom into A3, right to left into A4, top to bottom into A5 and right to left into A6, then opens again in reverse" hidden>
+      <img id="paper-guide-image" src="{% static 'img/paper_sizes.png' %}" alt="Paper sizes: Demy, A3, A4, A5, A6">
+      <script>
+        // On: the folding animation. Off: the plain paper size picture. The choice is remembered.
+        (function () {
+          var KEY = "press-paper-guide";
+          var box = document.getElementById("paper-guide-toggle");
+          var anim = document.getElementById("paper-guide-anim");
+          var still = document.getElementById("paper-guide-image");
+          function show(on) {
+            if (on && !anim.getAttribute("src")) anim.src = anim.dataset.src;  // the animation loads only when needed
+            anim.hidden = !on;
+            still.hidden = on;
+          }
+          var saved = null;
+          try { saved = localStorage.getItem(KEY); } catch (e) { /* storage not available */ }
+          box.checked = saved === "on";
+          show(box.checked);
+          box.addEventListener("change", function () {
+            show(box.checked);
+            try { localStorage.setItem(KEY, box.checked ? "on" : "off"); } catch (e) { /* ignore */ }
+          });
+        })();
+      </script>
+    </div>
+  </div>
+</div>
+<datalist id="dl-paper-prices"></datalist>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const n = App.num;
+  const fmt = (v) => App.money(v);
+  let prices = [];
+
+  // additional impression count used everywhere in the original: ceil(impression) - 1, never negative
+  const additionalNos = (imp) => Math.max(0, Math.ceil(n(imp)) - 1);
+
+  /* ------------------------------------------------------------ helpers */
+  function rowHtml(prefix, key, label, nos, price, opts) {
+    opts = opts || {};
+    const labelCell = opts.paper
+      ? '<td><select data-paper="' + prefix + '" style="min-width:120px"><option value="">Paper…</option></select></td>'
+      : opts.custom ? '<td><input data-label placeholder="' + label + '"></td>' : "<td>" + label + "</td>";
+    return "<tr>" + labelCell +
+      '<td><input type="number" step="any" data-k="' + key + '_nos" value="' + nos + '"' + (opts.roNos ? " readonly" : "") + "></td>" +
+      '<td><input type="number" step="any" data-k="' + key + '_price" value="' + price + '"></td>' +
+      '<td><input data-k="' + key + '_cost" readonly></td></tr>';
+  }
+  const get = (root, k) => root.querySelector('[data-k="' + k + '"]');
+  const val = (root, k) => n(get(root, k).value);
+  // Math.Round in the original program: an exact half goes to the even number (2.5 -> 2, 3.5 -> 4)
+  const roundNet = (v) => { const f = Math.floor(v); const d = v - f; return Math.abs(d - 0.5) < 1e-9 ? (f % 2 === 0 ? f : f + 1) : Math.round(v); };
+  const set = (root, k, v) => { const el = get(root, k); if (el && el !== document.activeElement) el.value = (Math.round(v * 1000) / 1000); };
+
+  function fillPaperSelects() {
+    App.$$("select[data-paper]").forEach((s) => {
+      const cur = s.value;
+      s.innerHTML = '<option value="">Paper…</option>' + prices.map((p) => '<option value="' + App.esc(p.rate) + '" data-name="' + App.esc(p.paper) + '">' + App.esc(p.paper) + " (₹" + p.rate + ")</option>").join("");
+      s.value = cur;
+    });
+  }
+
+  /* ---------------------------------------------------------- multipage */
+  const MP = {
+    cover: { el: App.$("#mp-cover"), title: "Cover Page", ctp: [1, 1000], print: [1, 1000], add: 600, hasSize: true },
+    innerc: { el: App.$("#mp-innerc"), title: "Inner Page Colour", ctp: [0, 1000], print: [1, 1000], add: 600 },
+    innerbw: { el: App.$("#mp-innerbw"), title: "Inner Page B & W", ctp: [0, 250], print: [1, 250], add: 150 },
+  };
+  function buildMP(key) {
+    const s = MP[key];
+    s.el.innerHTML =
+      '<div class="grid grid-4 mb-1">' +
+      '<div class="field"><label>Pages</label><input type="number" min="0" data-k="pages" value="0"></div>' +
+      '<div class="field"><label>Form</label><input data-k="form" readonly value="0"></div>' +
+      '<div class="field"><label>Waste</label><input data-k="waste" readonly value="0"><span class="hint">Default waste is 50 per form</span></div>' +
+      '<div class="field"><label>Impression</label><input data-k="impression" readonly value="0"></div></div>' +
+      '<table class="calc-table"><thead><tr><th></th><th>Nos.</th><th>Price</th><th>Cost</th></tr></thead><tbody>' +
+      rowHtml(key, "ctp", "CTP-Set", s.ctp[0], s.ctp[1]) +
+      rowHtml(key, "print", "Printing", s.print[0], s.print[1]) +
+      rowHtml(key, "add", "Additional Impression", 0, s.add) +
+      rowHtml(key, "paper", "Paper", 0, 0, { paper: true }) +
+      '</tbody></table><div class="calc-total"><span>' + s.title + ' total</span><strong>₹ <span data-total>0.00</span></strong></div>';
+  }
+
+  /* -------------------------------------------------------- single sheet */
+  const SS = {
+    ssc: { title: "SS Colour", ctp: 1000, print: 1000, add: 600, design: 250, cutting: 250, impression: (d, size) => size === "DEMY" ? roundNet(d / 1000) : d / 1000 },
+    ssbw: { title: "SS Black & White", ctp: 250, print: 250, add: 200, design: 150, cutting: 250, impression: (d, size) => size === "DEMY" ? roundNet(d / 1000) : d / 1000 },
+    dsc: { title: "DS Colour", ctp: 1000, print: 1000, add: 600, design: 400, cutting: 250, impression: (d, size) => size === "A3" ? roundNet(d * 0.002) : d * 0.002 },
+    dsbw: { title: "DS Black & White", ctp: 250, print: 250, add: 200, design: 150, cutting: 150, impression: (d) => d * 0.002 },
+  };
+  const DIVISOR = { DEMY: 1, A3: 2, A4: 4, A5: 8 };
+  function buildSS(key) {
+    const s = SS[key]; s.el = App.$("#ss-" + key);
+    s.el.innerHTML =
+      '<div class="grid grid-4 mb-1">' +
+      '<div class="field"><label>Copies</label><input type="number" min="0" data-k="copies" value="0"></div>' +
+      '<div class="field"><label>Size</label><select data-k="size"><option>DEMY</option><option>A5</option><option>A4</option><option>A3</option></select></div>' +
+      '<div class="field"><label>Demy</label><input data-k="demy" readonly value="0"></div>' +
+      '<div class="field"><label>Impression</label><input data-k="impression" readonly value="0"><span class="hint">Default waste is 30</span></div></div>' +
+      '<table class="calc-table"><thead><tr><th></th><th>Nos.</th><th>Price</th><th>Cost</th></tr></thead><tbody>' +
+      rowHtml(key, "ctp", "CTP-Set", 1, s.ctp) + rowHtml(key, "print", "Printing", 1, s.print) +
+      rowHtml(key, "add", "Additional Impression", 0, s.add) + rowHtml(key, "paper", "Paper", 0, 0, { paper: true }) +
+      rowHtml(key, "design", "Designing", 1, s.design) + rowHtml(key, "cutting", "Cutting", 1, s.cutting) +
+      rowHtml(key, "ad1", "Additional 1", 0, 0, { custom: true }) + rowHtml(key, "ad2", "Additional 2", 0, 0, { custom: true }) +
+      rowHtml(key, "ad3", "Additional 3", 0, 0, { custom: true }) +
+      '</tbody></table><div class="calc-total"><span>' + s.title + ' total</span><strong>₹ <span data-total>0.00</span> <span class="muted small">@ ₹<span data-unit>0.00</span> each</span></strong></div>';
+    s.el.addEventListener("input", (e) => calcSS(key, e.target));
+    s.el.addEventListener("change", (e) => calcSS(key, e.target));
+  }
+  function calcSS(key, src) {
+    const s = SS[key], r = s.el;
+    if (!src || ["copies", "size"].includes(src.dataset.k)) {
+      const copies = val(r, "copies"), size = get(r, "size").value;
+      const demy = copies < 1 ? 0 : roundNet(copies / DIVISOR[size]);
+      set(r, "demy", demy);
+      const imp = s.impression(demy, size);
+      set(r, "impression", imp);
+      set(r, "add_nos", additionalNos(imp));
+      set(r, "paper_nos", demy < 1 ? 0 : demy + 30);
+    }
+    if (src && src.dataset.paper) get(r, "paper_price").value = src.value || 0;
+    let total = 0;
+    ["ctp", "print", "add", "paper", "design", "cutting", "ad1", "ad2", "ad3"].forEach((k) => {
+      const cost = val(r, k + "_nos") * val(r, k + "_price");
+      get(r, k + "_cost").value = fmt(cost); total += cost;
+    });
+    r.querySelector("[data-total]").textContent = fmt(total);
+    const copies = val(r, "copies");
+    r.querySelector("[data-unit]").textContent = copies ? fmt(total / copies) : "0.00";
+  }
+
+  /* --------------------------------------------------- design & finishing */
+  const DESIGN = [
+    ["lam", "Lamination <span class='muted small'>(rate per sheet)</span>", 0, 2, true],
+    ["bind", "Binding <span class='muted small'>(rate per form)</span>", 0, 0.95, true],
+    ["colour", "Designing – Colour", 0, 200, true],
+    ["bw", "Designing – Black & White", 0, 100, true],
+    ["coverd", "Designing – Cover", 1, 500],
+    ["spot", "Spot UV / extra", 0, 0, false, true],
+    ["ex1", "Extra operation 1", 0, 0, false, true],
+    ["ex2", "Extra operation 2", 0, 0, false, true],
+  ];
+  function buildDesign() {
+    App.$("#design tbody").innerHTML = DESIGN.map((d) => d[5]
+      ? rowHtml("design", d[0], d[1], d[2], d[3], { custom: true })
+      : rowHtml("design", d[0], d[1], d[2], d[3])).join("");
+  }
+
+  // Like the original screen, the Nos boxes that fill in by themselves (Additional Impression, Paper,
+  // CTP-Set / Printing on the inner pages, Lamination, Binding, Designing) are only worked out again when
+  // Copies, Size or Pages change. Typing your own number in one of them only recalculates the costs.
+  function isDriver(el) { return !el || ["mp-copies", "mp-size", "mp-size-pick"].includes(el.id) || el.dataset.k === "pages"; }
+
+  function calcMP(src) {
+    const derive = isDriver(src);
+    const copies = n(App.$("#mp-copies").value);
+    const size = n(App.$("#mp-size").value);
+    const forms = {};
+    Object.entries(MP).forEach(([key, s]) => {
+      const r = s.el;
+      const pages = val(r, "pages");
+      const form = pages && size ? pages / size : 0;
+      forms[key] = form;
+      if (derive) {
+        set(r, "form", form);
+        set(r, "waste", form * 50);
+        const imp = key === "cover" ? copies / 2000 : copies / 1000;
+        set(r, "impression", imp);
+        set(r, "add_nos", additionalNos(imp));
+        if (key === "cover") set(r, "paper_nos", roundNet(copies * form + 50));  // calculator.cs: Copies x Form + 50
+        else {
+          set(r, "ctp_nos", form * 2); set(r, "print_nos", form * 2);
+          set(r, "paper_nos", roundNet(copies * form + form * 50));
+        }
+      }
+      let total = 0;
+      ["ctp", "print", "add", "paper"].forEach((k) => {
+        const cost = val(r, k + "_nos") * val(r, k + "_price");
+        get(r, k + "_cost").value = fmt(cost); total += cost;
+      });
+      s.total = total;
+      r.querySelector("[data-total]").textContent = fmt(total);
+    });
+    const D = App.$("#design");
+    if (derive) {
+      set(D, "lam_nos", val(MP.cover.el, "paper_nos"));
+      set(D, "bind_nos", (forms.cover + forms.innerc + forms.innerbw) * copies);
+      set(D, "colour_nos", val(MP.innerc.el, "pages"));
+      set(D, "bw_nos", val(MP.innerbw.el, "pages"));
+    }
+    let dt = 0;
+    DESIGN.forEach((d) => { const c = val(D, d[0] + "_nos") * val(D, d[0] + "_price"); get(D, d[0] + "_cost").value = fmt(c); dt += c; });
+    App.$("#design-total").textContent = fmt(dt);
+    const grand = MP.cover.total + MP.innerc.total + MP.innerbw.total + dt;
+    App.$("#grand").textContent = fmt(grand);
+    App.$("#per-copy").textContent = copies ? fmt(grand / copies) : "0.00";
+  }
+
+  function buildAll() {
+    Object.keys(MP).forEach(buildMP);
+    Object.keys(SS).forEach(buildSS);
+    buildDesign();
+    fillPaperSelects();
+    App.$("#mp-copies").value = 0; App.$("#mp-size").value = 0; App.$("#mp-size-pick").value = "";
+    calcMP(); Object.keys(SS).forEach((k) => calcSS(k));
+  }
+
+  // multipage listeners (one delegated handler)
+  document.querySelector(".grid.grid-2 > div").addEventListener("input", (e) => {
+    if (e.target.dataset.paper) { const sec = e.target.closest(".tab-panel"); if (sec) get(sec, "paper_price").value = e.target.value || 0; }
+    calcMP(e.target);
+  });
+  document.querySelector(".grid.grid-2 > div").addEventListener("change", (e) => {
+    if (e.target.id === "mp-size-pick" && e.target.value) App.$("#mp-size").value = e.target.value;
+    if (e.target.dataset.paper) { const sec = e.target.closest(".tab-panel"); if (sec) get(sec, "paper_price").value = e.target.value || 0; }
+    calcMP(e.target);
+  });
+
+  async function loadPrices() {
+    try { prices = await App.api("/api/suppliers/paper-prices/"); fillPaperSelects(); }
+    catch (err) { App.fail(err); }
+  }
+  App.$("#reload-prices").onclick = loadPrices;
+  App.$("#clear-all").onclick = async () => { if (await App.confirmBox("Clear every value and restore the default prices?", { okText: "Clear" })) buildAll(); };
+  buildAll();
+  loadPrices();
+})();
+</script>
+{% endblock %}

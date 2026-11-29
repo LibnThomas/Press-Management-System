@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Payments{% endblock %}
+{% block page_title %}Payments{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Payments</h1>
+  <div class="actions"><input type="search" id="search" placeholder="Search invoice no, customer or date" style="min-width:260px"></div></div>
+<div class="grid grid-2">
+  <div class="card">
+    <div class="card-title">Pending <span class="sub">click "Received" once the amount is collected</span></div>
+    <div id="pending"></div>
+  </div>
+  <div class="card">
+    <div class="card-title">Completed</div>
+    <div id="completed"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const cols = (extra) => [
+    { key: "number", label: "Invoice No" }, { key: "customer_name", label: "Customer" },
+    { label: "Date", render: (r) => App.date(r.date) }, { label: "Amount", num: true, render: (r) => App.money(r.total) },
+  ].concat(extra || []);
+  async function load() {
+    const q = encodeURIComponent(App.$("#search").value);
+    try {
+      const [pending, paid] = await Promise.all([
+        App.api("/api/invoices/?status=pending&search=" + q), App.api("/api/invoices/?status=paid&search=" + q)]);
+      App.renderTable(App.$("#pending"), {
+        rows: pending, scroll: true, empty: "No pending payments.",
+        columns: cols([{ label: "", render: () => '<div class="row-actions"><button class="btn sm success" data-action="pay">Received</button></div>' }]),
+        onRowClick: (r) => { window.location = "/billing/" + r.number + "/"; },
+        onAction: async (a, r) => {
+          if (!(await App.confirmBox("Are you sure you want to finish the bill payment of invoice " + r.number + " (₹" + App.money(r.total) + ")?\nMake sure you have received the amount.", { okText: "Payment Received" }))) return;
+          try { const res = await App.api("/api/invoices/" + r.number + "/pay/", { method: "POST" }); App.ok(res.detail); load(); }
+          catch (err) { App.fail(err); }
+        },
+      });
+      App.renderTable(App.$("#completed"), {
+        rows: paid, scroll: true, empty: "No completed payments.",
+        columns: cols([{ label: "Paid On", render: (r) => App.date(r.paid_on) }]),
+        onRowClick: (r) => window.open("/print/invoice/" + r.number + "/", "_blank"),
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  load();
+})();
+</script>
+{% endblock %}

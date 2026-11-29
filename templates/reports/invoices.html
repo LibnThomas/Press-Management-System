@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Invoice Report{% endblock %}
+{% block page_title %}Invoice Report{% endblock %}
+{% block content %}
+<div class="page-head no-print"><h1>Billing Report</h1></div>
+<div class="card no-print">
+  <div class="toolbar mb-0">
+    <div class="field"><label>From</label><input type="date" id="from"></div>
+    <div class="field"><label>To</label><input type="date" id="to"></div>
+    <div class="field"><label>Bills</label><select id="status"><option value="paid">Finished (paid)</option><option value="pending">Pending payment</option></select></div>
+    <div class="field"><label>&nbsp;</label><div class="input-group"><button class="btn" id="go">Show</button><button class="btn secondary" onclick="window.print()">Print</button></div></div>
+  </div>
+</div>
+<div class="card">
+  <div class="center mb-2"><h2 class="mb-0" style="color:#8e24aa">{{ company.name }}</h2><div class="muted" id="sub">Billing Report</div></div>
+  <div id="table"></div>
+  <div class="totals mt-1"><span class="muted">Total</span><span class="grand">₹ <span id="total">0.00</span></span></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const t = new Date();
+  App.$("#from").value = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-01";
+  App.$("#to").value = App.today();
+  async function load() {
+    try {
+      const d = await App.api("/api/reports/invoices/?date_from=" + App.$("#from").value + "&date_to=" + App.$("#to").value + "&status=" + App.$("#status").value);
+      App.$("#sub").textContent = "Billing Report (" + (d.status === "paid" ? "Finished" : "Pending") + ") · " + App.date(d.date_from) + " to " + App.date(d.date_to);
+      App.renderTable(App.$("#table"), {
+        rows: d.results, empty: "No bills in this period.",
+        columns: [{ label: "Sl No", render: (r) => d.results.indexOf(r) + 1 }, { key: "number", label: "Invoice No" },
+          { label: "Date", render: (r) => App.date(r.date) }, { key: "customer_name", label: "Customer Name" },
+          { label: "Amount", num: true, render: (r) => App.money(r.total) }],
+      });
+      App.$("#total").textContent = App.money(d.total);
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#go").onclick = load;
+  load();
+})();
+</script>
+{% endblock %}

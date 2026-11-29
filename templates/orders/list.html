@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Work Orders{% endblock %}
+{% block page_title %}Work Orders{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Work Orders</h1>
+  <div class="actions"><a class="btn" href="/orders/new/">+ New Order</a><a class="btn secondary" href="/orders/new/?kind=magazine">+ Magazine Order</a></div>
+</div>
+<div class="card">
+  <div class="toolbar">
+    <input type="search" class="search" id="search" placeholder="Search by ID, name or phone">
+    <select id="kind" style="max-width:200px"><option value="">All types</option><option value="standard">Work Orders</option><option value="magazine">Magazine</option></select>
+    <button class="btn secondary" id="refresh">Refresh</button>
+  </div>
+  <div id="table"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  async function load() {
+    try {
+      const d = await App.api("/api/orders/?view=all&kind=" + App.$("#kind").value + "&search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows: d.results, empty: "No work orders found.",
+        columns: [
+          { key: "id", label: "ID" },
+          { label: "Order Name", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") },
+          { key: "customer", label: "Customer ID" }, { key: "customer_name", label: "Customer Name" },
+          { key: "customer_phone", label: "Phone No" }, { key: "description", label: "Description" },
+          { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
+          { label: "", render: (r) => '<div class="row-actions"><a class="btn sm secondary" target="_blank" href="/print/work-order/' + r.id + '/">Print</a><a class="btn sm" href="/orders/' + r.id + '/">Open</a></div>' },
+        ],
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#kind").addEventListener("change", load);
+  App.$("#refresh").addEventListener("click", load);
+  load();
+})();
+</script>
+{% endblock %}

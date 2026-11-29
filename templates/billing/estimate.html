@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Estimation{% endblock %}
+{% block page_title %}Estimation{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Estimation</h1><div class="muted">Quick price estimate for a party – printed as "This is not an Invoice".</div></div>
+<div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(260px,1fr)">
+  <div class="card">
+    <form id="form" autocomplete="off">
+      <div class="grid grid-3">
+        <div class="field span-all"><label>Party Name *</label><input name="party_name" id="party"></div>
+        <div class="field"><label>Product Name *</label><input name="product_name"></div>
+        <div class="field"><label>Quantity</label><input name="quantity" type="number" step="0.01" min="0"></div>
+        <div class="field"><label>Rate *</label><input name="rate" type="number" step="0.01" min="0"></div>
+        <div class="field"><label>Amount</label><input name="amount" type="number" step="0.01" min="0"></div>
+      </div>
+      <div class="form-actions"><button class="btn" type="submit" id="add">Add</button></div>
+    </form>
+    <div id="items" class="mt-1"></div>
+    <div class="totals mt-2"><span class="muted">Total</span><span class="grand">₹ <span id="total">0.00</span></span></div>
+    <div class="form-actions">
+      <button class="btn secondary" id="clear">Clear</button>
+      <button class="btn" id="print" disabled>Print</button>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-title">Recent estimates</div>
+    <div id="recent"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#form"); const F = (n) => form.elements[n];
+  let est = null;
+  const setAmount = () => { if (F("quantity").value && F("rate").value) F("amount").value = App.round2(App.num(F("quantity").value) * App.num(F("rate").value)); };
+  F("quantity").addEventListener("input", setAmount); F("rate").addEventListener("input", setAmount);
+
+  function render() {
+    App.renderTable(App.$("#items"), {
+      rows: est ? est.items : [], empty: "No items added.",
+      columns: [{ label: "Sl", render: (r) => est.items.indexOf(r) + 1 }, { key: "product_name", label: "Product Name" },
+        { label: "Quantity", num: true, render: (r) => App.num(r.quantity) }, { label: "Rate", num: true, render: (r) => App.money(r.rate) },
+        { label: "Amount", num: true, render: (r) => App.money(r.amount) },
+        { label: "", render: () => '<div class="row-actions"><button class="btn sm danger" data-action="del">Remove</button></div>' }],
+      onAction: async (a, r) => { try { est = await App.api("/api/estimates/" + est.id + "/items/" + r.id + "/", { method: "DELETE" }); render(); } catch (err) { App.fail(err); } },
+    });
+    App.$("#total").textContent = App.money(est ? est.total : 0);
+    App.$("#print").disabled = !(est && est.items.length);
+  }
+  async function recent() {
+    const rows = await App.api("/api/estimates/");
+    App.renderTable(App.$("#recent"), {
+      rows: rows.slice(0, 15), empty: "None yet.",
+      columns: [{ key: "id", label: "#" }, { key: "party_name", label: "Party" }, { label: "Total", num: true, render: (r) => App.money(r.total) }],
+      onRowClick: async (r) => { est = await App.api("/api/estimates/" + r.id + "/"); F("party_name").value = est.party_name; render(); },
+    });
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const d = App.readForm(form);
+    if (!d.party_name || !d.product_name || d.rate === "") { App.fail(new Error("Please fill all fields.")); return; }
+    try {
+      if (!est) est = await App.api("/api/estimates/", { method: "POST", data: { party_name: d.party_name } });
+      else if (est.party_name !== d.party_name) est = await App.api("/api/estimates/" + est.id + "/", { method: "PUT", data: { party_name: d.party_name } });
+      est = await App.api("/api/estimates/" + est.id + "/items/", { method: "POST", data: d });
+      ["product_name", "quantity", "rate", "amount"].forEach((n) => F(n).value = "");
+      F("product_name").focus();
+      render(); recent();
+    } catch (err) { App.fail(err); }
+  });
+  App.$("#clear").onclick = () => { est = null; form.reset(); render(); F("party_name").focus(); };
+  App.$("#print").onclick = () => { if (est) window.open("/print/estimate/" + est.id + "/", "_blank"); };
+  render(); recent();
+})();
+</script>
+{% endblock %}

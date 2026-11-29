@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ report_title }}{% endblock %}
+{% block page_title %}{{ report_title }}{% endblock %}
+{% block content %}
+<div class="page-head no-print"><h1>{{ report_title }}</h1>
+  <div class="actions"><a class="btn secondary" href="/reports/">All Reports</a><button class="btn" onclick="window.print()">Print</button></div></div>
+<div class="card">
+  <div class="center mb-2">
+    <h2 class="mb-0" style="color:#8e24aa">{{ company.name }}</h2>
+    <div class="muted">{{ report_title }} · {{ today|date:"d-m-Y" }}</div>
+  </div>
+  <div id="table"></div>
+  <p class="muted small mt-1 mb-0" id="count"></p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async function () {
+  try {
+    const d = await App.api("/api/reports/orders/{{ report }}/");
+    App.renderTable(App.$("#table"), {
+      rows: d.results, empty: "Nothing to report.",
+      columns: [{ key: "customer", label: "Customer ID" }, { key: "customer_name", label: "Name" }, { key: "id", label: "Work ID" },
+        { key: "job_title", label: "Work Name" }, { key: "customer_phone", label: "Phone No" }, { label: "Delivery Date", render: (r) => App.date(r.delivery_date) },
+        { key: "copies", label: "Copies", num: true }, { key: "description", label: "Description" }],
+    });
+    App.$("#count").textContent = d.results.length + " work order(s)";
+  } catch (err) { App.fail(err); }
+})();
+</script>
+{% endblock %}

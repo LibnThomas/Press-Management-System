@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Quotes{% endblock %}
+{% block page_title %}Quotes List{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Quotes</h1>
+  <div class="actions"><a class="btn" href="/orders/new/?quote=1">+ New Quote</a><a class="btn secondary" href="/orders/new/?kind=magazine&quote=1">+ Magazine Quote</a></div>
+</div>
+<div class="card">
+  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by ID, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
+  <div id="table"></div>
+  <p class="muted small mb-0 mt-1">Open a quote to edit it or place it as a work order.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  async function load() {
+    try {
+      const d = await App.api("/api/orders/?quotes=1&search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows: d.results, empty: "No quotes.",
+        columns: [
+          { key: "id", label: "Order ID" },
+          { label: "Order Name", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") },
+          { key: "customer", label: "Customer ID" }, { key: "customer_name", label: "Customer Name" },
+          { key: "customer_phone", label: "Phone No" }, { key: "description", label: "Description" },
+          { label: "Amount", num: true, render: (r) => App.money(r.total) },
+        ],
+        onRowClick: (r) => { window.location = "/orders/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").addEventListener("click", load);
+  load();
+})();
+</script>
+{% endblock %}

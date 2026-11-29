@@ -1,0 +1,118 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Press Management{% endblock %} · {{ company.name }}</title>
+  <link rel="icon" href="{{ company.icon_url }}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=6">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<script>try { if (localStorage.getItem("press-nav-collapsed") === "1") document.body.classList.add("nav-collapsed"); } catch (e) {}</script>
+{% include "partials/icons.html" %}
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="{{ company.logo_url }}" alt="">
+      <div><strong>{{ company.name }}</strong><span>{{ company.tagline }}</span></div>
+    </div>
+    <nav class="nav">
+      {% if is_office %}
+      <a href="/"><svg class="ico" width="18" height="18"><use href="#i-home"/></svg>Dashboard</a>
+
+      <div class="nav-group"><div class="label">Customers</div>
+        <a href="/customers/"><svg class="ico" width="18" height="18"><use href="#i-users"/></svg>Customers</a>
+      </div>
+
+      <div class="nav-group"><div class="label">Work Orders</div>
+        <a href="/orders/new/"><svg class="ico" width="18" height="18"><use href="#i-file"/></svg>New Order</a>
+        <a href="/orders/new/?kind=magazine"><svg class="ico" width="18" height="18"><use href="#i-book"/></svg>Magazine Order</a>
+        <a href="/orders/list/"><svg class="ico" width="18" height="18"><use href="#i-layers"/></svg>Consult Orders</a>
+        <a href="/quotes/"><svg class="ico" width="18" height="18"><use href="#i-quote"/></svg>Quotes</a>
+        <a href="/orders/copy/"><svg class="ico" width="18" height="18"><use href="#i-copy"/></svg>Copy Order</a>
+        <a href="/orders/delete/"><svg class="ico" width="18" height="18"><use href="#i-trash"/></svg>Delete Order</a>
+      </div>
+
+      <div class="nav-group"><div class="label">Production</div>
+        <a href="/orders/monitor/"><svg class="ico" width="18" height="18"><use href="#i-activity"/></svg>Production Monitor</a>
+        <a href="/production/dtp/"><svg class="ico" width="18" height="18"><use href="#i-layers"/></svg>DTP Section</a>
+        <a href="/production/printing/"><svg class="ico" width="18" height="18"><use href="#i-printer"/></svg>Printing Section</a>
+        <a href="/production/binding/"><svg class="ico" width="18" height="18"><use href="#i-book"/></svg>Binding Section</a>
+        <a href="/delivery/"><svg class="ico" width="18" height="18"><use href="#i-truck"/></svg>Delivery</a>
+      </div>
+
+      <div class="nav-group"><div class="label">Billing</div>
+        <a href="/billing/new/"><svg class="ico" width="18" height="18"><use href="#i-receipt"/></svg>New Invoice</a>
+        <a href="/billing/invoices/"><svg class="ico" width="18" height="18"><use href="#i-file"/></svg>Invoices</a>
+        <a href="/billing/payments/"><svg class="ico" width="18" height="18"><use href="#i-wallet"/></svg>Payments</a>
+        <a href="/billing/estimate/"><svg class="ico" width="18" height="18"><use href="#i-quote"/></svg>Estimate</a>
+        <a href="/calculator/"><svg class="ico" width="18" height="18"><use href="#i-calc"/></svg>Print Estimate</a>
+      </div>
+
+      <div class="nav-group"><div class="label">Suppliers</div>
+        <a href="/suppliers/"><svg class="ico" width="18" height="18"><use href="#i-box"/></svg>All Suppliers</a>
+        <a href="/suppliers/paper/"><svg class="ico" width="18" height="18"><use href="#i-file"/></svg>Paper</a>
+        <a href="/suppliers/ink/"><svg class="ico" width="18" height="18"><use href="#i-activity"/></svg>Ink</a>
+        <a href="/suppliers/printers/"><svg class="ico" width="18" height="18"><use href="#i-printer"/></svg>Printing Providers</a>
+        <a href="/suppliers/materials/"><svg class="ico" width="18" height="18"><use href="#i-box"/></svg>Materials</a>
+        <a href="/suppliers/paper-prices/"><svg class="ico" width="18" height="18"><use href="#i-wallet"/></svg>Paper Selling Price</a>
+      </div>
+
+      <div class="nav-group"><div class="label">Reports &amp; Tools</div>
+        <a href="/reports/"><svg class="ico" width="18" height="18"><use href="#i-chart"/></svg>Reports</a>
+        {% if is_admin_role %}
+        <a href="/employees/"><svg class="ico" width="18" height="18"><use href="#i-users"/></svg>Employees</a>
+        <a href="/settings/"><svg class="ico" width="18" height="18"><use href="#i-settings"/></svg>Settings &amp; Backup</a>
+        {% endif %}
+        <a href="/about/"><svg class="ico" width="18" height="18"><use href="#i-info"/></svg>About Us</a>
+      </div>
+      {% if is_master %}
+      <div class="nav-group"><div class="label">Master</div>
+        <a href="/master/modules/"><svg class="ico" width="18" height="18"><use href="#i-settings"/></svg>Modules</a>
+      </div>
+      {% endif %}
+      {% else %}
+      {% if current_employee %}
+      <a href="{{ current_employee.home_url }}"><svg class="ico" width="18" height="18"><use href="#i-layers"/></svg>{{ current_employee.department }} Section</a>
+      {% endif %}
+      <a href="/about/"><svg class="ico" width="18" height="18"><use href="#i-info"/></svg>About Us</a>
+      {% endif %}
+      <div class="nav-group">
+        <a href="#" data-logout><svg class="ico" width="18" height="18"><use href="#i-logout"/></svg>Log out</a>
+      </div>
+    </nav>
+  </aside>
+  <div class="backdrop"></div>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="menu-toggle" type="button" aria-label="Hide menu (full screen)" title="Hide menu (full screen)">&#9776;</button>
+      <div class="page-title">{% block page_title %}{% endblock %}</div>
+      <div class="user-menu">
+        <button class="user" type="button" data-user-menu aria-haspopup="menu" aria-expanded="false" aria-controls="user-dropdown" title="My account">
+          <div class="who right"><div><strong class="user-name">{% if current_employee %}{{ current_employee.name }}{% else %}{{ user.get_full_name|default:user.username }}{% endif %}</strong></div>
+            <div class="muted small">{{ role|default:"" }}</div></div>
+          <div class="avatar">{% if current_employee %}{{ current_employee.name|first|upper }}{% else %}{{ user.username|first|upper }}{% endif %}</div>
+          <svg class="caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="dropdown" id="user-dropdown" role="menu" hidden>
+          <div class="dd-head"><strong>{% if current_employee %}{{ current_employee.name }}{% else %}{{ user.get_full_name|default:user.username }}{% endif %}</strong>
+            <span class="muted small">{{ user.username }} · {{ role|default:"" }}</span></div>
+          <a href="/profile/" role="menuitem"><svg class="ico" width="16" height="16"><use href="#i-users"/></svg>My Profile</a>
+          <a href="/profile/?edit=1" role="menuitem"><svg class="ico" width="16" height="16"><use href="#i-file"/></svg>Edit Profile</a>
+          <a href="/profile/password/" role="menuitem"><svg class="ico" width="16" height="16"><use href="#i-settings"/></svg>Change Password</a>
+          <a href="#" data-logout role="menuitem" class="dd-logout"><svg class="ico" width="16" height="16"><use href="#i-logout"/></svg>Log out</a>
+        </div>
+      </div>
+    </header>
+    <main class="content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{{ modules_off|json_script:"modules-off" }}
+<script src="{% static 'js/app.js' %}?v=5"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Employees{% endblock %}
+{% block page_title %}Staff Details{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Staff Details</h1><div class="actions"><a class="btn" href="/employees/new/">+ New Employee</a></div></div>
+<div class="card">
+  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by name, phone, section or user name"></div>
+  <div id="table"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  async function load() {
+    try {
+      const rows = await App.api("/api/employees/?search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No employees.",
+        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "address", label: "Address" }, { key: "phone", label: "Contact" },
+          { key: "email", label: "Email" }, { key: "department", label: "Section" }, { key: "username", label: "User Name" }],
+        onRowClick: (r) => { window.location = "/employees/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  load();
+})();
+</script>
+{% endblock %}

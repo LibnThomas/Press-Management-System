@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Production Monitor{% endblock %}
+{% block page_title %}Work Order Monitor{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1 id="title">Work Order Monitor</h1>
+  <div class="actions">
+    <select id="view" style="min-width:230px">
+      <option value="in_production">In Production</option>
+      <option value="completed_undelivered">Completed Undelivered</option>
+      <option value="delivered_not_billed">Delivered Not Billed</option>
+      <option value="unattended">Un Attended</option>
+      <option value="pending_works">Pending Works (processing)</option>
+      <option value="finished">WOS 100% (Finished)</option>
+      <option value="open">All Open Orders</option>
+      <option value="all">All Work Orders</option>
+    </select>
+  </div>
+</div>
+<div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(320px,2fr)">
+  <div class="card">
+    <div class="toolbar">
+      <input type="search" class="search" id="search" placeholder="Search order no, customer ID / name or job title">
+      <button class="btn secondary" id="refresh">Refresh</button>
+    </div>
+    <div id="table"></div>
+  </div>
+  <div class="card" id="detail">
+    <div class="card-title">Order Status</div>
+    <p class="muted">Select an order to see its DTP, printing, binding, delivery and billing status.</p>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const P = App.params();
+  const view = App.$("#view");
+  view.value = P.get("view") || "in_production";
+  let focusId = P.get("focus");
+
+  async function load() {
+    try {
+      const d = await App.api("/api/orders/?view=" + view.value + "&search=" + encodeURIComponent(App.$("#search").value));
+      App.$("#title").textContent = d.title;
+      App.renderTable(App.$("#table"), {
+        rows: d.results, scroll: true, empty: "No work orders in this list.",
+        columns: [
+          { key: "id", label: "Order No" },
+          { label: "Customer", render: (r) => App.esc(r.customer_name) + (r.customer ? ' <span class="muted small">#' + r.customer + "</span>" : "") },
+          { label: "Job Title", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") },
+          { label: "Delivery Date", render: (r) => App.date(r.delivery_date) },
+          { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
+        ],
+        onRowClick: (r) => showDetail(r.id),
+      });
+      if (focusId) { showDetail(focusId); focusId = null; }
+    } catch (err) { App.fail(err); }
+  }
+
+  function stage(title, log, status, label) {
+    let body = "";
+    if (log) {
+      body = '<dl class="kv"><dt>Employee</dt><dd>' + App.esc(log.employee_name) + (log.employee_id ? " (#" + log.employee_id + ")" : "") + "</dd>" +
+        "<dt>Started</dt><dd>" + App.dateTime(log.started_at) + "</dd><dt>Finished</dt><dd>" + (log.finished_at ? App.dateTime(log.finished_at) : "Pending…") + "</dd></dl>";
+    } else body = '<p class="muted small mb-0">Work not selected.</p>';
+    return '<div class="stage"><h4>' + title + " " + App.badge(status, label) + "</h4>" + body + "</div>";
+  }
+
+  async function showDetail(id) {
+    const box = App.$("#detail");
+    try {
+      const d = await App.api("/api/orders/" + id + "/progress/");
+      const o = d.order;
+      let html = '<div class="card-title">Order No: ' + o.id + ' <span>' + App.badge(o.status, o.status_display) + "</span></div>" +
+        '<dl class="kv mb-2"><dt>Customer</dt><dd>' + App.esc(o.customer_name) + "</dd><dt>Job Title</dt><dd>" + App.esc(o.job_title) +
+        "</dd><dt>Copies</dt><dd>" + o.copies + "</dd><dt>Delivery Date</dt><dd>" + App.date(o.delivery_date) + "</dd></dl>";
+      if (d.finished_by_admin) html += '<p class="badge admin mb-1">This work is finished by Admin</p>';
+      html += '<div class="stage-grid">' +
+        stage("DTP", d.dtp, o.dtp_status, o.dtp_status_display) +
+        stage("Printing", d.printing, o.printing_status, o.printing_status_display) +
+        stage("Binding", d.binding, o.binding_status, o.binding_status_display);
+      const dl = d.delivery;
+      html += '<div class="stage"><h4>Delivery ' + App.badge(o.delivery_status, o.delivery_status_display) + "</h4>" +
+        (dl ? '<dl class="kv"><dt>No. of copies</dt><dd>' + dl.total_copies + "</dd><dt>Delivered</dt><dd>" + dl.delivered_copies +
+          "</dd><dt>Remaining</dt><dd>" + dl.balance_copies + "</dd><dt>Last delivery</dt><dd>" + App.date(dl.last_delivered_on) + "</dd></dl>"
+            : '<p class="muted small mb-0">Not delivered yet.</p>') + "</div>";
+      html += '<div class="stage"><h4>Bill ' + App.badge(o.payment_status, o.payment_status_display) + "</h4>" +
+        (d.bill ? '<dl class="kv"><dt>Bill No</dt><dd><a href="/billing/' + d.bill.number + '/">' + d.bill.number + "</a></dd><dt>Bill Date</dt><dd>" +
+          App.date(d.bill.date) + "</dd><dt>Status</dt><dd>" + App.esc(d.bill.status) + "</dd></dl>" : '<p class="muted small mb-0">Not billed yet.</p>') + "</div></div>";
+      html += '<div class="form-actions"><a class="btn secondary" target="_blank" href="/print/work-order/' + o.id + '/">Print</a>' +
+        '<a class="btn secondary" href="/orders/' + o.id + '/">Open Order</a>' +
+        (["pending", "processing"].includes(o.status) ? '<button class="btn" id="finish">Finish This Work</button>' : "") + "</div>";
+      box.innerHTML = html;
+      const fin = App.$("#finish");
+      if (fin) fin.onclick = async () => {
+        if (!(await App.confirmBox("Are you sure you want to finish this job? DTP, printing and binding will be marked finished.", { okText: "Finish" }))) return;
+        try { const r = await App.api("/api/orders/" + o.id + "/admin-finish/", { method: "POST" }); App.ok(r.detail); load(); showDetail(o.id); }
+        catch (err) { App.fail(err); }
+      };
+    } catch (err) { App.fail(err); }
+  }
+
+  view.addEventListener("change", () => { history.replaceState(null, "", "?view=" + view.value); load(); });
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").addEventListener("click", load);
+  load();
+})();
+</script>
+{% endblock %}

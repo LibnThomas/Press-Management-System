@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Suppliers{% endblock %}
+{% block page_title %}Supplier Details{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Suppliers</h1></div>
+<div class="grid grid-4">
+  <div class="card"><div class="card-title">Ink <a class="small" href="/suppliers/ink/">View all</a></div><div id="ink"></div></div>
+  <div class="card"><div class="card-title">Printers <a class="small" href="/suppliers/printers/">View all</a></div><div id="printers"></div></div>
+  <div class="card"><div class="card-title">Paper <a class="small" href="/suppliers/paper/">View all</a></div><div id="paper"></div></div>
+  <div class="card"><div class="card-title">Materials <a class="small" href="/suppliers/materials/">View all</a></div><div id="materials"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async function () {
+  try {
+    const d = await App.api("/api/suppliers/summary/");
+    const links = { ink: (r) => "/suppliers/ink/" + r.id + "/", printers: (r) => "/suppliers/printers/" + r.id + "/",
+      paper: (r) => "/suppliers/paper/?supplier=" + r.id, materials: (r) => "/suppliers/materials/" + r.id + "/" };
+    Object.keys(links).forEach((k) => App.renderTable(App.$("#" + k), {
+      rows: d[k], scroll: true, empty: "None yet.",
+      columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }],
+      onRowClick: (r) => { window.location = links[k](r); },
+    }));
+  } catch (err) { App.fail(err); }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Work Order{% endblock %}
+{% block page_title %}Work Order{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 id="heading">New Work Order</h1>
+    <div class="muted">Work Order No: <strong id="order-no">–</strong> <span id="kind-badges"></span></div>
+  </div>
+  <div class="actions">
+    <a class="btn secondary" href="/calculator/" target="_blank">Print Estimator</a>
+    <button type="button" class="btn ghost" id="quote-btn">Mark this order as a Quote?</button>
+  </div>
+</div>
+
+<form id="form" autocomplete="off">
+  <div class="grid" style="grid-template-columns: minmax(0,1fr) minmax(0,1fr)">
+    <div class="card mb-0">
+      <div class="card-title">Customer Details <a class="small" href="/customers/new/" target="_blank">+ New customer</a></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Customer ID</label><input name="customer" list="dl-cust-ids" id="cust-id" inputmode="numeric"></div>
+        <div class="field"><label>Name *</label><input name="customer_name" list="dl-cust-names" id="cust-name" required></div>
+        <div class="field span-2"><label>Address</label><input name="customer_address"></div>
+        <div class="field"><label>Phone No</label><input name="customer_phone"></div>
+        <div class="field"><label>Email</label><input name="customer_email"></div>
+      </div>
+    </div>
+    <div class="card mb-0">
+      <div class="card-title">Order Details</div>
+      <div class="grid grid-2">
+        <div class="field span-2"><label>Job Title *</label><input name="job_title" required></div>
+        <div class="field"><label>Date of Issue</label><input name="order_date" type="date"></div>
+        <div class="field"><label>Date of Delivery</label><input name="delivery_date" type="date"></div>
+        <div class="field"><label>Copies</label><input name="copies" type="number" min="0" step="1" value="0"></div>
+        <div class="field"><label>Rate</label><input name="rate" type="number" min="0" step="0.01" value="0"></div>
+        <div class="field"><label>Total Amount</label><input name="total" type="number" min="0" step="0.01" value="0"></div>
+        <div class="field"><label>Finish Format</label><input name="finish_format" list="dl-finish"></div>
+        <div class="field"><label>Inks</label><select name="inks" id="inks"></select></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-2" id="sections-card">
+    <div class="card-title" id="sections-title">Paper &amp; Print</div>
+    <div class="tabs hidden" id="section-tabs"></div>
+    <div id="sections"></div>
+  </div>
+
+  <div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(0,2fr)">
+    <div class="card">
+      <div class="card-title">Operations</div>
+      <div class="checks" id="operations"></div>
+    </div>
+    <div class="card">
+      <div class="card-title">Description</div>
+      <textarea name="description" rows="7" placeholder="You can enter details of the printing method (no. of plates, paper type, no. of dummy plates, etc.)"></textarea>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="form-actions mt-0" id="actions">
+      <button type="button" class="btn danger hidden" id="delete-quote">Delete Quote</button>
+      <button type="button" class="btn secondary" id="btn-clear">Clear</button>
+      <a class="btn secondary hidden" id="print-link" target="_blank">Print Work Order</a>
+      <button type="button" class="btn secondary hidden" id="save-quote">Save Quote</button>
+      <button type="button" class="btn hidden" id="submit">Submit Order</button>
+      <button type="button" class="btn success hidden" id="submit-print">Submit &amp; Print</button>
+      <button type="button" class="btn hidden" id="update">Update</button>
+      <button type="button" class="btn success hidden" id="place">Place Order</button>
+    </div>
+  </div>
+</form>
+
+<datalist id="dl-cust-ids"></datalist><datalist id="dl-cust-names"></datalist>
+<datalist id="dl-finish"></datalist><datalist id="dl-families"></datalist><datalist id="dl-papers"></datalist>
+<datalist id="dl-suppliers"></datalist><datalist id="dl-presses"></datalist><datalist id="dl-formats"></datalist>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#form");
+  const P = App.params();
+  const editId = App.pathId();
+  const SECTION_LABELS = { main: "Main", cover: "Cover Page", inner_colour: "Inner Colour", inner_bw: "Inner B & W" };
+  let L = null;          // lookups
+  let order = null;      // loaded order when editing
+  let kind = P.get("kind") === "magazine" ? "magazine" : "standard";
+  let asQuote = P.get("quote") === "1";
+
+  const el = (name) => form.elements[name];
+
+  function sectionNames() { return kind === "magazine" ? ["cover", "inner_colour", "inner_bw"] : ["main"]; }
+
+  function sectionHtml(s) {
+    const f = (name, label, extra) => '<div class="field"><label>' + label + '</label><input data-s="' + s + '" data-f="' + name + '" ' + (extra || "") + "></div>";
+    const sel = (name, label, opts) => '<div class="field"><label>' + label + '</label><select data-s="' + s + '" data-f="' + name + '"><option value=""></option>' +
+      opts.map((o) => '<option>' + App.esc(o) + "</option>").join("") + "</select></div>";
+    return '<div class="tab-panel' + (s === sectionNames()[0] ? " active" : "") + '" id="sec-' + s + '">' +
+      '<div class="grid grid-2"><div><h3 class="muted">Paper or print media</h3><div class="grid grid-2">' +
+      f("paper_family", "Family", 'list="dl-families"') + f("paper", "Paper", 'list="dl-papers"') +
+      f("sheets", "No. of sheets") + f("reams", "No. of reams") + '<div class="span-2">' + f("supplier", "Supplier", 'list="dl-suppliers"') + "</div>" +
+      '</div></div><div><h3 class="muted">Print</h3><div class="grid grid-2">' +
+      '<div class="span-2">' + f("printing_press", "Printing Press", 'list="dl-presses"') + "</div>" +
+      f("press_format", "Press Format", 'list="dl-formats"') + f("forms", "No. of Forms") +
+      sel("plates", "Plates", L.plates) + sel("work_turn", "Work & Turn", L.work_turn) +
+      "</div></div></div></div>";
+  }
+
+  function buildSections() {
+    const names = sectionNames();
+    App.$("#sections").innerHTML = names.map(sectionHtml).join("");
+    const tabs = App.$("#section-tabs");
+    if (names.length > 1) {
+      tabs.innerHTML = names.map((n, i) => '<button type="button" class="' + (i ? "" : "active") + '" data-tab="sec-' + n + '">' + SECTION_LABELS[n] + "</button>").join("");
+      tabs.classList.remove("hidden");
+      // tab panels live inside #sections; wire manually
+      App.$$("button", tabs).forEach((b) => b.onclick = () => {
+        App.$$("button", tabs).forEach((x) => x.classList.toggle("active", x === b));
+        App.$$("#sections .tab-panel").forEach((p) => p.classList.toggle("active", p.id === b.dataset.tab));
+      });
+      App.$("#sections-title").textContent = "Magazine Pages · Paper & Print";
+    } else {
+      tabs.classList.add("hidden");
+      App.$("#sections-title").textContent = "Paper & Print";
+    }
+    App.$$("#sections [data-f=paper_family]").forEach((inp) => inp.addEventListener("change", () => filterPapers(inp.value)));
+  }
+
+  function filterPapers(family) {
+    const papers = family ? L.catalog.filter((c) => c.family.toLowerCase() === family.toLowerCase()).map((c) => c.paper) : L.papers;
+    App.setOptions("#dl-papers", papers.length ? papers : L.papers);
+  }
+
+  function readSections() {
+    return sectionNames().map((s) => {
+      const row = { section: s };
+      App.$$('[data-s="' + s + '"]').forEach((inp) => { row[inp.dataset.f] = inp.value.trim(); });
+      return row;
+    });
+  }
+  function fillSections(sections) {
+    (sections || []).forEach((sec) => {
+      App.$$('[data-s="' + sec.section + '"]').forEach((inp) => { inp.value = sec[inp.dataset.f] || ""; });
+    });
+  }
+
+  function payload() {
+    const d = App.readForm(form);
+    d.customer = d.customer ? parseInt(d.customer, 10) || null : null;
+    d.copies = parseInt(d.copies || 0, 10) || 0;
+    d.rate = App.round2(d.rate); d.total = App.round2(d.total);
+    d.delivery_date = d.delivery_date || null;
+    d.order_date = d.order_date || App.today();
+    d.operations = App.$$("#operations input:checked").map((c) => c.value);
+    d.kind = kind;
+    d.sections = readSections();
+    return d;
+  }
+
+  function setMode() {
+    const isEdit = !!order;
+    const isQuote = isEdit ? order.is_quote : asQuote;
+    const show = (id, on) => App.$(id).classList.toggle("hidden", !on);
+    show("#submit", !isEdit && !isQuote);
+    show("#submit-print", !isEdit && !isQuote);
+    show("#save-quote", !isEdit && isQuote);
+    show("#update", isEdit);
+    show("#place", isEdit && isQuote);
+    show("#delete-quote", isEdit && isQuote);
+    show("#print-link", isEdit && !isQuote);
+    show("#quote-btn", !isEdit && !isQuote);
+    if (isEdit) App.$("#print-link").href = "/print/work-order/" + order.id + "/";
+    const title = (isQuote ? "Quote" : (kind === "magazine" ? "Magazine Work Order" : "Work Order"));
+    App.$("#heading").textContent = (isEdit ? "" : "New ") + title + (isEdit ? " #" + order.id : "");
+    App.$("#kind-badges").innerHTML = (kind === "magazine" ? App.badge("magazine", "Magazine") + " " : "") + (isQuote ? App.badge("quote", "Quote") : "") +
+      (isEdit && !isQuote ? " " + App.badge(order.status, order.status_display) : "");
+  }
+
+  function fillCustomer(c) {
+    if (!c) return;
+    el("customer").value = c.id; el("customer_name").value = c.name;
+    el("customer_address").value = c.address || ""; el("customer_phone").value = c.phone || ""; el("customer_email").value = c.email || "";
+  }
+
+  function recalcTotal() {
+    const copies = App.num(el("copies").value), rate = App.num(el("rate").value);
+    el("total").value = App.round2(copies * rate);
+  }
+  function recalcRate() {
+    const copies = App.num(el("copies").value), total = App.num(el("total").value);
+    if (copies > 0) el("rate").value = Math.round(total / copies);
+  }
+
+  async function nextNumber() {
+    const r = await App.api("/api/orders/next-id/");
+    App.$("#order-no").textContent = r.next_id;
+    if (!el("order_date").value) el("order_date").value = r.today;
+  }
+
+  async function resetForm() {
+    form.reset();
+    App.$$("#operations input").forEach((c) => c.checked = false);
+    buildSections();
+    el("order_date").value = App.today();
+    el("copies").value = 0; el("rate").value = 0; el("total").value = 0;
+    await nextNumber();
+    setMode();
+  }
+
+  function applyOrder(o, copying) {
+    kind = o.kind;
+    buildSections();
+    App.fillForm(form, Object.assign({}, o, { customer: o.customer || "" }));
+    App.$$("#operations input").forEach((c) => c.checked = (o.operations || []).includes(c.value));
+    fillSections(o.sections);
+    if (copying) el("order_date").value = App.today();
+  }
+
+  async function save(mode) {
+    const btns = App.$$("#actions .btn"); btns.forEach((b) => b.disabled = true);
+    try {
+      const data = payload();
+      if (mode === "update" || mode === "place") {
+        if (mode === "place") {
+          if (!(await App.confirmBox("Place this quote as a work order? Production will start from DTP.", { okText: "Place Order" }))) return;
+          data.is_quote = false;
+        } else { data.is_quote = order.is_quote; }
+        order = await App.api("/api/orders/" + order.id + "/", { method: "PUT", data });
+        App.ok(mode === "place" ? "The order has been placed successfully." : "The order has been updated successfully.");
+        if (mode === "place") { window.open("/print/work-order/" + order.id + "/", "_blank"); }
+        App.$("#order-no").textContent = order.id;
+        setMode();
+        return;
+      }
+      data.is_quote = mode === "quote";
+      if (mode === "quote" && !(await App.confirmBox("Are you sure you want to add this order as a quote?", { okText: "Save as Quote" }))) return;
+      const created = await App.api("/api/orders/", { method: "POST", data });
+      if (mode === "print") window.open("/print/work-order/" + created.id + "/", "_blank");
+      App.ok(data.is_quote ? "Quote " + created.id + " has been saved." : "The order " + created.id + " has been placed successfully.");
+      if (P.get("copy") || P.get("quote")) { history.replaceState(null, "", window.location.pathname + (kind === "magazine" ? "?kind=magazine" : "")); asQuote = false; }
+      await resetForm();
+    } catch (err) { App.fail(err); }
+    finally { btns.forEach((b) => b.disabled = false); }
+  }
+
+  async function init() {
+    try {
+      L = await App.api("/api/orders/lookups/");
+      App.setOptions("#dl-cust-ids", L.customers.map((c) => ({ value: c.id, label: c.name })));
+      App.setOptions("#dl-cust-names", L.customers.map((c) => c.name));
+      App.setOptions("#dl-finish", L.finish_formats);
+      App.setOptions("#dl-families", L.paper_families);
+      App.setOptions("#dl-papers", L.papers);
+      App.setOptions("#dl-suppliers", L.suppliers);
+      App.setOptions("#dl-presses", L.printing_presses);
+      App.setOptions("#dl-formats", L.press_formats);
+      App.setOptions("#inks", L.inks, "");
+      App.$("#operations").innerHTML = L.operations.map((op) =>
+        '<label class="check"><input type="checkbox" value="' + App.esc(op) + '">' + App.esc(op) + "</label>").join("");
+
+      if (editId) {
+        order = await App.api("/api/orders/" + editId + "/");
+        applyOrder(order, false);
+        App.$("#order-no").textContent = order.id;
+        setMode();
+      } else if (P.get("copy")) {
+        const src = await App.api("/api/orders/" + P.get("copy") + "/");
+        applyOrder(src, true);
+        await nextNumber();
+        setMode();
+        App.toast("Copied from order " + src.id + ". Review the details and submit.", "info");
+      } else {
+        await resetForm();
+      }
+    } catch (err) { App.fail(err); }
+  }
+
+  // customer pickers
+  el("customer").addEventListener("change", () => fillCustomer(L.customers.find((c) => String(c.id) === el("customer").value.trim())));
+  el("customer_name").addEventListener("change", () => {
+    const c = L.customers.find((x) => x.name.toLowerCase() === el("customer_name").value.trim().toLowerCase());
+    if (c) fillCustomer(c);
+  });
+  el("copies").addEventListener("input", recalcTotal);
+  el("rate").addEventListener("input", recalcTotal);
+  el("total").addEventListener("change", recalcRate);
+
+  App.$("#submit").onclick = () => save("order");
+  App.$("#submit-print").onclick = () => save("print");
+  App.$("#save-quote").onclick = () => save("quote");
+  App.$("#quote-btn").onclick = () => save("quote");
+  App.$("#update").onclick = () => save("update");
+  App.$("#place").onclick = () => save("place");
+  App.$("#btn-clear").onclick = () => { window.location = "/orders/new/" + (kind === "magazine" ? "?kind=magazine" : ""); };
+  App.$("#delete-quote").onclick = async () => {
+    if (!(await App.confirmBox("Delete this quote?", { danger: true, okText: "Delete" }))) return;
+    try { await App.api("/api/orders/" + order.id + "/", { method: "DELETE" }); App.ok("Quote deleted."); setTimeout(() => window.location = "/quotes/", 600); }
+    catch (err) { App.fail(err); }
+  };
+  init();
+})();
+</script>
+{% endblock %}

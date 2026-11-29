@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Ink Suppliers{% endblock %}
+{% block page_title %}Ink Suppliers{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Ink Suppliers</h1><div class="actions"><a class="btn" href="/suppliers/ink/new/">+ Add Ink Supplier</a></div></div>
+<div class="card">
+  <div class="toolbar">
+    <input list="dl-family" id="family" placeholder="Family" style="max-width:200px">
+    <input list="dl-colour" id="colour" placeholder="Colour" style="max-width:200px">
+    <input type="search" class="search" id="search" placeholder="Supplier name or ID">
+    <button class="btn secondary" id="refresh">Refresh</button>
+  </div>
+  <div id="table"></div>
+</div>
+<datalist id="dl-family"></datalist><datalist id="dl-colour"></datalist>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  async function load() {
+    try {
+      const q = "?family=" + encodeURIComponent(App.$("#family").value) + "&colour=" + encodeURIComponent(App.$("#colour").value) + "&search=" + encodeURIComponent(App.$("#search").value);
+      const rows = await App.api("/api/suppliers/ink/" + q);
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No ink suppliers found.",
+        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "family", label: "Family" },
+          { key: "colour", label: "Colour" }, { key: "unit", label: "Unit" }, { label: "Cost", num: true, render: (r) => App.money(r.avg_cost) }, { key: "note", label: "Note" }],
+        onRowClick: (r) => { window.location = "/suppliers/ink/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.api("/api/suppliers/ink/lookups/").then((l) => { App.setOptions("#dl-family", l.family); App.setOptions("#dl-colour", l.colour); });
+  ["#family", "#colour"].forEach((s) => App.$(s).addEventListener("change", load));
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").onclick = () => { ["#family", "#colour", "#search"].forEach((s) => App.$(s).value = ""); load(); };
+  load();
+})();
+</script>
+{% endblock %}

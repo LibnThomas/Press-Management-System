@@ -1,0 +1,43 @@
+<script>
+/* Generic create / update / delete wiring for simple supplier forms. */
+(function () {
+  const API = "{{ api }}", LIST = "{{ list }}";
+  const form = App.$("#form");
+  const id = App.pathId();
+  async function fresh() {
+    App.clearForm(form);
+    const r = await App.api(API + "next-id/");
+    form.elements["id"].value = r.next_id;
+    form.elements["name"].focus();
+  }
+  async function init() {
+    try {
+      if (id) {
+        const d = await App.api(API + id + "/");
+        App.fillForm(form, d);
+        App.$("#heading").textContent = d.id + " · " + d.name;
+        App.$("#save").textContent = "Update";
+        App.$("#delete").classList.remove("hidden");
+        if (window.onRecordLoaded) window.onRecordLoaded(d);
+      } else await fresh();
+    } catch (err) { App.fail(err); }
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$("#save"); App.busy(btn, true);
+    try {
+      const data = window.collectForm ? window.collectForm() : App.readForm(form);
+      if (id) { await App.api(API + id + "/", { method: "PUT", data }); App.ok("The details have been updated successfully."); }
+      else { const d = await App.api(API, { method: "POST", data }); App.ok("Saved successfully (ID " + d.id + ")."); await fresh(); }
+    } catch (err) { App.fail(err); }
+    App.busy(btn, false);
+  });
+  App.$("#clear").onclick = () => { if (id) window.location = LIST + "new/"; else fresh(); };
+  App.$("#delete").onclick = async () => {
+    if (!(await App.confirmBox("Delete these details?", { danger: true, okText: "Delete" }))) return;
+    try { const r = await App.api(API + id + "/", { method: "DELETE" }); App.ok(r.detail); setTimeout(() => window.location = LIST, 600); }
+    catch (err) { App.fail(err); }
+  };
+  init();
+})();
+</script>

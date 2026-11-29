@@ -1,0 +1,41 @@
+{% extends "print/base_print.html" %}
+{% block doc_title %}Work Order {{ order.id }}{% endblock %}
+{% block style %}<style>.lbl{width:24%;background:#faf6fc;font-weight:bold}.ops{white-space:pre-line}</style>{% endblock %}
+{% block doc_summary %}
+  <div class="doc-type">Work Order</div>
+  <div class="doc-title">Order No {{ order.id }}</div>
+  <div class="doc-sub">{{ order.customer_name }}<br>{{ order.job_title }}</div>
+{% endblock %}
+{% block cancel_url %}/orders/{{ order.id }}/{% endblock %}
+{% block body %}
+<table>
+  <tr><th colspan="2" style="font-size:15px">{% if order.is_quote %}QUOTE{% else %}WORK ORDER{% endif %}{% if order.kind == "magazine" %} – MAGAZINE{% endif %}</th>
+      <th colspan="2" class="num" style="font-size:15px">Work Order No: {{ order.id }}</th></tr>
+  <tr><td class="lbl">Customer</td><td>{{ order.customer_name }}</td><td class="lbl">Contact</td><td>{{ order.customer_phone }}</td></tr>
+  <tr><td class="lbl">Job Title</td><td>{{ order.job_title }}</td><td class="lbl">Copies</td><td>{{ order.copies }}</td></tr>
+  <tr><td class="lbl">Finish Format</td><td>{{ order.finish_format }}</td><td class="lbl">Inks</td><td>{{ order.inks }}</td></tr>
+  <tr><td class="lbl">Start Date</td><td>{{ order.order_date|date:"d-m-Y" }}</td><td class="lbl">Finish Date</td><td>{{ order.delivery_date|date:"d-m-Y" }}</td></tr>
+</table>
+<br>
+<table>
+  <tr><th>Paper</th>{% for s in sections %}<th>{% if order.kind == "magazine" %}{{ s.get_section_display }}{% else %}Details{% endif %}</th>{% endfor %}</tr>
+  <tr><td class="lbl">Paper</td>{% for s in sections %}<td>{{ s.paper_family }} {{ s.paper }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">No. of Sheets</td>{% for s in sections %}<td>{{ s.sheets }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">No. of Reams</td>{% for s in sections %}<td>{{ s.reams }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">Supplier</td>{% for s in sections %}<td>{{ s.supplier }}</td>{% endfor %}</tr>
+  <tr><th>Print</th>{% for s in sections %}<th></th>{% endfor %}</tr>
+  <tr><td class="lbl">Printing Press</td>{% for s in sections %}<td>{{ s.printing_press }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">Press Format</td>{% for s in sections %}<td>{{ s.press_format }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">No. Forms</td>{% for s in sections %}<td>{{ s.forms }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">Work &amp; Turn</td>{% for s in sections %}<td>{{ s.work_turn }}</td>{% endfor %}</tr>
+  <tr><td class="lbl">Plates</td>{% for s in sections %}<td>{{ s.plates }}</td>{% endfor %}</tr>
+</table>
+<br>
+<table>
+  <tr><th style="width:50%">Operations</th><th>Description</th></tr>
+  <tr><td class="ops" style="height:150px">{% for op in order.operations %}{{ op }}{% if not forloop.last %}
+{% endif %}{% empty %}–{% endfor %}</td><td class="ops">{{ order.description }}</td></tr>
+</table>
+<br><br>
+<table style="border:0"><tr><td style="border:0"></td><td style="border:0;width:40%;text-align:center;padding-top:40px;border-top:1px solid #333">Signature</td></tr></table>
+{% endblock %}

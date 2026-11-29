@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Materials Suppliers{% endblock %}
+{% block page_title %}Materials Supplier{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Materials Suppliers</h1><div class="actions"><a class="btn" href="/suppliers/materials/new/">+ Add Material Supplier</a></div></div>
+<div class="card">
+  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by ID, name, phone or product"><button class="btn secondary" id="refresh">Refresh</button></div>
+  <div id="table"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  async function load() {
+    try {
+      const rows = await App.api("/api/suppliers/materials/?search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No material suppliers found.",
+        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "product_name", label: "Product Name" },
+          { key: "unit", label: "Unit" }, { label: "Rate", num: true, render: (r) => App.money(r.rate) }],
+        onRowClick: (r) => { window.location = "/suppliers/materials/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").onclick = load;
+  load();
+})();
+</script>
+{% endblock %}

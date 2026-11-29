@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Printing Providers{% endblock %}
+{% block page_title %}Print Services Providers{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Print Services Providers</h1><div class="actions"><a class="btn" href="/suppliers/printers/new/">+ New Printer</a></div></div>
+<div class="card">
+  <div class="toolbar">
+    <input list="dl-firm" id="firm" placeholder="Firm" style="max-width:200px">
+    <input list="dl-machine" id="machine" placeholder="Machine" style="max-width:200px">
+    <input type="search" class="search" id="search" placeholder="Owner name or ID">
+    <button class="btn secondary" id="refresh">Refresh</button>
+  </div>
+  <div id="table"></div>
+  <p class="muted small mt-1 mb-0">Rates are shown as Single Demy / Double Demy.</p>
+</div>
+<datalist id="dl-firm"></datalist><datalist id="dl-machine"></datalist>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const rate = (r, i) => App.esc((r["rate" + i + "_single"] || "–") + " / " + (r["rate" + i + "_double"] || "–"));
+  async function load() {
+    try {
+      const q = "?firm=" + encodeURIComponent(App.$("#firm").value) + "&machine=" + encodeURIComponent(App.$("#machine").value) + "&search=" + encodeURIComponent(App.$("#search").value);
+      const rows = await App.api("/api/suppliers/printers/" + q);
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No printing providers found.",
+        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "firm", label: "Firm" },
+          { key: "machine", label: "Machine" }, { key: "max_size", label: "Max Size" }, { key: "min_size", label: "Min Size" },
+          { label: "0001-1000", render: (r) => rate(r, 1) }, { label: "1001-5000", render: (r) => rate(r, 2) }, { label: "5001-10000", render: (r) => rate(r, 3) },
+          { label: "10001-20000", render: (r) => rate(r, 4) }, { label: "20000 +", render: (r) => rate(r, 5) }, { key: "note", label: "Description" }],
+        onRowClick: (r) => { window.location = "/suppliers/printers/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.api("/api/suppliers/printers/lookups/").then((l) => { App.setOptions("#dl-firm", l.firm); App.setOptions("#dl-machine", l.machine); });
+  ["#firm", "#machine"].forEach((s) => App.$(s).addEventListener("change", load));
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").onclick = () => { ["#firm", "#machine", "#search"].forEach((s) => App.$(s).value = ""); load(); };
+  load();
+})();
+</script>
+{% endblock %}

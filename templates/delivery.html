@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Delivery{% endblock %}
+{% block page_title %}Delivery{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Delivery</h1></div>
+<div class="grid" style="grid-template-columns: minmax(300px,2fr) minmax(0,3fr)">
+  <div>
+    <div class="card">
+      <div class="card-title">Customer Details</div>
+      <dl class="kv" id="cust"><dt>ID</dt><dd>–</dd></dl>
+    </div>
+    <form class="card" id="form">
+      <div class="card-title">Order Details</div>
+      <dl class="kv mb-2" id="ord"><dt>Order Name</dt><dd>–</dd></dl>
+      <div class="grid grid-3">
+        <div class="field"><label>Total Copies</label><input id="total" readonly></div>
+        <div class="field"><label>Delivered</label><input id="delivered" readonly></div>
+        <div class="field"><label>Balance Copies</label><input id="balance" readonly></div>
+        <div class="field span-all"><label>Delivering Now</label><input id="now" type="number" min="1" step="1" placeholder="0" disabled></div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn secondary" id="cancel">Cancel</button>
+        <button type="submit" class="btn" id="submit" disabled>Submit</button>
+      </div>
+      <div id="history" class="mt-1"></div>
+    </form>
+  </div>
+  <div class="card">
+    <div class="card-title">Orders ready for delivery</div>
+    <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by ID, name, phone or order name"><button class="btn secondary" id="refresh">Refresh</button></div>
+    <div id="table"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  let current = null;
+  function reset() {
+    current = null;
+    App.$("#cust").innerHTML = "<dt>ID</dt><dd>–</dd>"; App.$("#ord").innerHTML = "<dt>Order Name</dt><dd>–</dd>";
+    ["#total", "#delivered", "#balance", "#now"].forEach((s) => App.$(s).value = "");
+    App.$("#now").disabled = true; App.$("#submit").disabled = true; App.$("#history").innerHTML = "";
+  }
+  async function select(id) {
+    try {
+      const d = await App.api("/api/deliveries/" + id + "/");
+      current = d; const o = d.order, dl = d.delivery;
+      App.$("#cust").innerHTML = "<dt>Order / ID</dt><dd>" + o.id + "</dd><dt>Name</dt><dd>" + App.esc(o.customer_name) + "</dd><dt>Address</dt><dd>" +
+        App.esc(o.customer_address) + "</dd><dt>Phone No</dt><dd>" + App.esc(o.customer_phone) + "</dd>";
+      App.$("#ord").innerHTML = "<dt>Order Name</dt><dd>" + App.esc(o.job_title) + "</dd><dt>Order Date</dt><dd>" + App.date(o.order_date) +
+        "</dd><dt>Date of Delivery</dt><dd>" + App.date(o.delivery_date) + "</dd><dt>Status</dt><dd>" + App.badge(o.delivery_status, o.delivery_status_display) + "</dd>";
+      App.$("#total").value = o.copies; App.$("#delivered").value = dl.delivered_copies; App.$("#balance").value = dl.balance_copies;
+      App.$("#now").value = ""; App.$("#now").disabled = false; App.$("#submit").disabled = false; App.$("#now").focus();
+      App.$("#history").innerHTML = dl.entries.length ? '<div class="muted small">Previous deliveries: ' +
+        dl.entries.map((e) => App.date(e.date) + " – " + e.copies).join(", ") + "</div>" : "";
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#now").addEventListener("input", () => {
+    if (!current) return;
+    const bal = current.order.copies - current.delivery.delivered_copies - App.num(App.$("#now").value);
+    App.$("#balance").value = bal;
+  });
+  App.$("#form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!current) return;
+    const btn = App.$("#submit"); App.busy(btn, true);
+    let saved = null;
+    try {
+      saved = await App.api("/api/deliveries/" + current.order.id + "/", { method: "POST", data: { copies: App.$("#now").value } });
+    } catch (err) { App.fail(err); }
+    // always give the button back its "Submit" text (it used to stay on "Please wait…" after a delivery was saved)
+    App.busy(btn, false);
+    if (saved) { App.ok(saved.detail); reset(); load(); }
+  });
+  App.$("#cancel").onclick = reset;
+  async function load() {
+    try {
+      const rows = await App.api("/api/deliveries/?search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows, scroll: true, empty: "No orders are ready for delivery.",
+        columns: [{ key: "id", label: "ID" }, { key: "customer_name", label: "Name" }, { key: "job_title", label: "Order Name" },
+          { key: "customer_phone", label: "Phone" }, { label: "Binding", render: (r) => App.badge(r.binding_status, r.binding_status_display) },
+          { label: "Delivery", render: (r) => App.badge(r.delivery_status, r.delivery_status_display) }],
+        onRowClick: (r) => select(r.id),
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").onclick = load;
+  load();
+})();
+</script>
+{% endblock %}

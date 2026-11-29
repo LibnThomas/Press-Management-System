@@ -1,0 +1,49 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login · {{ company.name }}</title>
+  <link rel="icon" href="{{ company.icon_url }}">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=6">
+</head>
+<body>
+<div class="login-page">
+  <form class="login-card" id="login-form" autocomplete="on">
+    {% csrf_token %}
+    <img class="logo" src="{{ company.logo_url }}" alt="">
+    <h1>{{ company.name }}</h1>
+    <div class="tag">{{ company.tagline }}</div>
+    <div class="field">
+      <label for="username">User Name</label>
+      <input id="username" name="username" autocomplete="username" autofocus required>
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn" type="submit">Login</button>
+    <p class="muted small center mt-2 mb-0">Press Management System</p>
+  </form>
+</div>
+<script src="{% static 'js/app.js' %}?v=5"></script>
+<script>
+(function () {
+  const form = App.$("#login-form");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$("button", form);
+    App.busy(btn, true);
+    try {
+      const me = await App.api("/api/auth/login/", { method: "POST", data: App.readForm(form) });
+      const next = App.params().get("next");
+      window.location = next && next.startsWith("/") && me.home_url === "/" ? next : me.home_url;
+    } catch (err) {
+      App.fail(err);
+      App.busy(btn, false);
+    }
+  });
+})();
+</script>
+</body>
+</html>

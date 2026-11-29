@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block page_title %}Customer Details{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Customers</h1>
+  <div class="actions"><a class="btn" href="/customers/new/">+ Add New Customer</a></div>
+</div>
+<div class="card">
+  <div class="toolbar">
+    <input type="search" class="search" id="search" placeholder="Search by ID, name or phone">
+    <button class="btn secondary" id="refresh">Refresh</button>
+  </div>
+  <div id="table"></div>
+  <p class="muted small mb-0 mt-1">Click a customer to view or edit the details.</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const load = async () => {
+    try {
+      const rows = await App.api("/api/customers/?search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No customers yet.",
+        columns: [
+          { key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "address", label: "Address" },
+          { key: "phone", label: "Phone No" }, { key: "email", label: "Email" }, { key: "gstin", label: "GSTIN" },
+        ],
+        onRowClick: (r) => { window.location = "/customers/" + r.id + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  };
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#refresh").addEventListener("click", load);
+  load();
+})();
+</script>
+{% endblock %}

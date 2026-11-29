@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Invoices{% endblock %}
+{% block page_title %}Invoice List{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Invoices</h1><div class="actions"><a class="btn" href="/billing/new/">+ New Invoice</a></div></div>
+<div class="card">
+  <div class="toolbar">
+    <input type="search" class="search" id="search" placeholder="Search by invoice no, customer name or phone">
+    <select id="status" style="max-width:200px"><option value="">All</option><option value="draft">Draft</option><option value="pending">Payment Pending</option><option value="paid">Paid</option></select>
+    <button class="btn secondary" id="refresh">Refresh</button>
+  </div>
+  <div id="table"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  async function load() {
+    try {
+      const rows = await App.api("/api/invoices/?status=" + App.$("#status").value + "&search=" + encodeURIComponent(App.$("#search").value));
+      App.renderTable(App.$("#table"), {
+        rows, empty: "No invoices found.",
+        columns: [
+          { key: "number", label: "Invoice No" }, { key: "customer", label: "Customer ID" }, { label: "Bill Date", render: (r) => App.date(r.date) },
+          { key: "customer_name", label: "Customer Name" }, { key: "customer_phone", label: "Phone No" },
+          { label: "Amount", num: true, render: (r) => App.money(r.total) }, { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
+          { label: "", render: (r) => '<div class="row-actions"><a class="btn sm secondary" target="_blank" href="/print/invoice/' + r.number + '/">Print</a></div>' },
+        ],
+        onRowClick: (r) => { window.location = "/billing/" + r.number + "/"; },
+      });
+    } catch (err) { App.fail(err); }
+  }
+  App.$("#search").addEventListener("input", App.debounce(load));
+  App.$("#status").addEventListener("change", load);
+  App.$("#refresh").onclick = load;
+  load();
+})();
+</script>
+{% endblock %}

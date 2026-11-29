@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Paper Supplier{% endblock %}
+{% block page_title %}Paper Supplier{% endblock %}
+{% block content %}
+<div class="page-head"><h1 id="heading">New Paper Supplier / Product</h1><div class="actions"><a class="btn secondary" href="/suppliers/paper/">All Paper Suppliers</a></div></div>
+<form id="form" autocomplete="off">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-title">Supplier Details
+        <label class="check small" id="existing-wrap"><input type="checkbox" id="existing"> Add product to an existing supplier</label></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Supplier ID</label>
+          <input id="sup-id" readonly>
+          <select id="sup-pick" class="hidden"><option value="">Select supplier</option></select></div>
+        <div class="field"><label>Name *</label><input name="name"></div>
+        <div class="field"><label>Place</label><input name="place"></div>
+        <div class="field"><label>Phone</label><input name="phone"></div>
+        <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
+      </div>
+      <div class="tabs mt-1">
+        <button type="button" class="active" data-tab="pc1">Contact 1</button><button type="button" data-tab="pc2">Contact 2</button>
+        <button type="button" data-tab="pc3">Contact 3</button><button type="button" data-tab="pc4">Contact 4</button>
+      </div>
+      {% for n in "1234" %}
+      <div class="tab-panel {% if forloop.first %}active{% endif %}" id="pc{{ n }}"><div class="grid grid-2">
+        <div class="field"><label>Name</label><input name="contact{{ n }}_name"></div>
+        <div class="field"><label>Phone No</label><input name="contact{{ n }}_phone"></div></div></div>
+      {% endfor %}
+    </div>
+    <div class="card">
+      <div class="card-title">Product Details <span class="sub">Product ID <strong id="prod-id">–</strong></span></div>
+      <div class="grid grid-2">
+        <div class="field"><label>Family *</label><input data-p="family" list="dl-families"></div>
+        <div class="field"><label>Paper *</label><input data-p="paper" list="dl-papers"></div>
+        <div class="field"><label>GSM</label><input data-p="gsm"></div>
+        <div class="field"><label>Unit</label><input data-p="unit"></div>
+        <div class="field"><label>Cost</label><input data-p="cost" type="number" step="0.01" min="0"></div>
+        <div class="field span-2"><label>Note</label><textarea data-p="note" rows="3"></textarea></div>
+      </div>
+    </div>
+  </div>
+  <div class="card"><div class="form-actions mt-0">
+    <button type="button" class="btn danger hidden" id="delete">Delete Product</button>
+    <button type="button" class="btn danger hidden" id="delete-sup">Delete Supplier</button>
+    <button type="button" class="btn secondary" id="clear">Clear</button>
+    <button type="submit" class="btn" id="save">Submit</button>
+  </div></div>
+</form>
+<datalist id="dl-families"></datalist><datalist id="dl-papers"></datalist>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#form");
+  const id = App.pathId();
+  let product = null, suppliers = [], catalog = [];
+  const prod = (k) => App.$('[data-p="' + k + '"]');
+  const supFields = () => App.readForm(form);
+
+  async function lookups() {
+    const [c, s] = await Promise.all([App.api("/api/suppliers/paper/catalog/"), App.api("/api/suppliers/paper/suppliers/")]);
+    catalog = c.items; suppliers = s;
+    App.setOptions("#dl-families", c.families); App.setOptions("#dl-papers", c.papers);
+    App.setOptions("#sup-pick", s.map((x) => ({ value: x.id, label: x.id + " – " + x.name })), "Select supplier");
+  }
+  prod("family").addEventListener("change", () => {
+    const f = prod("family").value.toLowerCase();
+    const list = catalog.filter((x) => x.family.toLowerCase() === f).map((x) => x.paper);
+    App.setOptions("#dl-papers", list.length ? list : catalog.map((x) => x.paper));
+  });
+  App.$("#existing").addEventListener("change", () => {
+    const on = App.$("#existing").checked;
+    App.$("#sup-pick").classList.toggle("hidden", !on); App.$("#sup-id").classList.toggle("hidden", on);
+    App.$$("[name]", form).forEach((i) => i.readOnly = on);
+    if (!on) { App.clearForm(form); nextIds(); }
+  });
+  App.$("#sup-pick").addEventListener("change", () => {
+    const s = suppliers.find((x) => String(x.id) === App.$("#sup-pick").value);
+    if (s) App.fillForm(form, s); else App.clearForm(form);
+    prod("family").focus();
+  });
+  async function nextIds() {
+    const r = await App.api("/api/suppliers/paper/next-ids/");
+    App.$("#sup-id").value = r.supplier_id; App.$("#prod-id").textContent = r.product_id;
+  }
+  async function init() {
+    try {
+      await lookups();
+      if (id) {
+        product = await App.api("/api/suppliers/paper/" + id + "/");
+        App.fillForm(form, product.supplier);
+        App.$("#sup-id").value = product.supplier.id; App.$("#prod-id").textContent = product.id;
+        ["family", "paper", "gsm", "unit", "cost", "note"].forEach((k) => prod(k).value = product[k] ?? "");
+        prod("family").readOnly = true; prod("paper").readOnly = true;
+        App.$("#heading").textContent = product.supplier.name + " · " + product.family + " " + product.paper;
+        App.$("#save").textContent = "Update"; App.$("#existing-wrap").classList.add("hidden");
+        App.$("#delete").classList.remove("hidden"); App.$("#delete-sup").classList.remove("hidden");
+      } else await nextIds();
+    } catch (err) { App.fail(err); }
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$("#save"); App.busy(btn, true);
+    const data = {}; ["family", "paper", "gsm", "unit", "note"].forEach((k) => data[k] = prod(k).value.trim());
+    data.cost = prod("cost").value || 0;
+    try {
+      if (id) {
+        data.supplier = supFields();
+        await App.api("/api/suppliers/paper/" + id + "/", { method: "PUT", data });
+        App.ok("The supplier details have been updated successfully.");
+      } else {
+        if (App.$("#existing").checked) { data.supplier_id = App.$("#sup-pick").value || null; if (!data.supplier_id) throw new Error("Select the existing supplier."); }
+        else data.supplier = supFields();
+        await App.api("/api/suppliers/paper/", { method: "POST", data });
+        App.ok("The supplier details have been entered successfully.");
+        ["family", "paper", "gsm", "unit", "cost", "note"].forEach((k) => prod(k).value = "");
+        if (!App.$("#existing").checked) App.clearForm(form);
+        await lookups(); await nextIds();
+      }
+    } catch (err) { App.fail(err); }
+    App.busy(btn, false);
+  });
+  App.$("#clear").onclick = () => { window.location = "/suppliers/paper/new/"; };
+  App.$("#delete").onclick = async () => {
+    if (!(await App.confirmBox("Delete this paper product?", { danger: true, okText: "Delete" }))) return;
+    try { await App.api("/api/suppliers/paper/" + id + "/", { method: "DELETE" }); App.ok("Deleted."); setTimeout(() => window.location = "/suppliers/paper/", 600); } catch (err) { App.fail(err); }
+  };
+  App.$("#delete-sup").onclick = async () => {
+    if (!(await App.confirmBox("Delete supplier " + product.supplier.name + " and ALL of its products?", { danger: true, okText: "Delete Supplier" }))) return;
+    try { await App.api("/api/suppliers/paper/suppliers/" + product.supplier.id + "/", { method: "DELETE" }); App.ok("Deleted."); setTimeout(() => window.location = "/suppliers/paper/", 600); } catch (err) { App.fail(err); }
+  };
+  init();
+})();
+</script>
+{% endblock %}

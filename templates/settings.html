@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Settings &amp; Backup{% endblock %}
+{% block head %}
+<style>
+  .img-row { display: flex; gap: 1rem; align-items: center; padding: .7rem 0; border-bottom: 1px solid var(--border); }
+  .img-row:last-child { border-bottom: 0; }
+  .img-preview { width: 84px; height: 84px; object-fit: contain; border: 1px solid var(--border); border-radius: 10px; background: #fff; padding: 4px; flex: 0 0 auto; }
+  .img-row[data-kind="icon"] .img-preview { width: 48px; height: 48px; margin: 0 18px; }
+  .img-row .img-name { font-weight: 600; }
+  .img-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .45rem; }
+  .img-actions label.btn { cursor: pointer; }
+  .img-actions [hidden] { display: none !important; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Settings &amp; Backup</h1></div>
+<div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(280px,2fr)">
+  <form class="card" id="company">
+    <div class="card-title">Company Profile <span class="sub">printed on work orders, invoices and estimates</span></div>
+    <div class="grid grid-2">
+      <div class="field"><label>Name</label><input name="name"></div>
+      <div class="field"><label>Tagline</label><input name="tagline"></div>
+      <div class="field span-2"><label>Address</label><input name="address"></div>
+      <div class="field"><label>Phone</label><input name="phone"></div>
+      <div class="field"><label>Email</label><input name="email"></div>
+      <div class="field"><label>Website</label><input name="website"></div>
+      <div class="field"><label>GSTIN</label><input name="gstin"></div>
+      <div class="field"><label>State</label><input name="state"></div>
+      <div class="field"><label>Place of Supply</label><input name="place_of_supply"></div>
+      <div class="field"><label>Bank A/c Name</label><input name="bank_account_name"></div>
+      <div class="field"><label>Bank Name</label><input name="bank_name"></div>
+      <div class="field"><label>A/c No</label><input name="bank_account_no"></div>
+      <div class="field"><label>Branch &amp; IFSC</label><input name="bank_branch_ifsc"></div>
+      <div class="field span-2"><label>Invoice footer</label><input name="invoice_footer"></div>
+      <div class="field span-2"><label>Invoice slogan</label><input name="invoice_slogan"></div>
+    </div>
+    <div class="form-actions"><button class="btn" type="submit">Save</button></div>
+  </form>
+  <div>
+    <div class="card" id="images">
+      <div class="card-title">Company Images <span class="sub">used on every page, the login screen and printouts</span></div>
+      <div class="img-row" data-kind="logo">
+        <img class="img-preview" src="{{ company.logo_url }}" alt="Company logo">
+        <div>
+          <div class="img-name">Company Logo</div>
+          <div class="muted small">Shown in the menu, on the login screen and on work orders, invoices and estimates. PNG, JPG, GIF or WebP, up to 2 MB.</div>
+          <div class="img-actions">
+            <label class="btn sm secondary">Upload new logo<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></label>
+            <button class="btn sm ghost" type="button" data-reset hidden>Use original logo</button>
+          </div>
+        </div>
+      </div>
+      <div class="img-row" data-kind="icon">
+        <img class="img-preview" src="{{ company.icon_url }}" alt="Browser tab icon">
+        <div>
+          <div class="img-name">Browser Tab Icon</div>
+          <div class="muted small">The small picture in the browser tab. If you don't upload one, the company logo is used. A square picture looks best.</div>
+          <div class="img-actions">
+            <label class="btn sm secondary">Upload new icon<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden></label>
+            <button class="btn sm ghost" type="button" data-reset hidden>Use original icon</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Backup Data</div>
+      <p class="muted">Download every record (customers, orders, bills, suppliers, employees) as one JSON file.</p>
+      <a class="btn" href="/api/backup/">Download Backup</a>
+    </div>
+    <div class="card">
+      <div class="card-title">Restore Data</div>
+      <p class="muted">Replaces <strong>all</strong> current data with the contents of a backup file.</p>
+      <input type="file" id="file" accept=".json,application/json">
+      <div class="form-actions"><button class="btn danger" id="restore">Restore</button></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#company");
+  // ---- company images: preview, upload, back to the original picture
+  function showImages(d) {
+    App.$$("#images .img-row").forEach((row) => {
+      const kind = row.dataset.kind;
+      App.$(".img-preview", row).src = kind === "logo" ? d.logo_url : d.icon_url;
+      App.$("[data-reset]", row).hidden = !(kind === "logo" ? d.has_logo : d.has_icon);
+    });
+    // the menu logo and the tab icon change straight away too
+    const menuLogo = App.$(".sidebar .brand img"); if (menuLogo) menuLogo.src = d.logo_url;
+    App.$$('link[rel="icon"]').forEach((l) => { l.href = d.icon_url; });
+  }
+  App.$$("#images .img-row").forEach((row) => {
+    const kind = row.dataset.kind, input = App.$('input[type="file"]', row);
+    input.addEventListener("change", async () => {
+      const file = input.files[0]; input.value = "";
+      if (!file) return;
+      const fd = new FormData(); fd.append("file", file);
+      try { const r = await App.api("/api/company/images/" + kind + "/", { method: "POST", form: fd }); showImages(r); App.ok(r.detail); }
+      catch (err) { App.fail(err); }
+    });
+    App.$("[data-reset]", row).addEventListener("click", async () => {
+      if (!(await App.confirmBox("Go back to the original picture?", { okText: "Yes" }))) return;
+      try { const r = await App.api("/api/company/images/" + kind + "/", { method: "DELETE" }); showImages(r); App.ok(r.detail); }
+      catch (err) { App.fail(err); }
+    });
+  });
+  App.api("/api/company/").then((d) => { App.fillForm(form, d); showImages(d); }).catch(App.fail);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { await App.api("/api/company/", { method: "PUT", data: App.readForm(form) }); App.ok("Company profile saved."); } catch (err) { App.fail(err); }
+  });
+  App.$("#restore").onclick = async () => {
+    const f = App.$("#file").files[0];
+    if (!f) { App.fail(new Error("Choose a backup file first.")); return; }
+    if (!(await App.confirmBox("All current data will be replaced by this backup. Continue?", { danger: true, okText: "Restore" }))) return;
+    const fd = new FormData(); fd.append("file", f);
+    try { const r = await App.api("/api/restore/", { method: "POST", form: fd }); await App.alertBox(r.detail + " (" + r.records + " records)"); window.location.reload(); }
+    catch (err) { App.fail(err); }
+  };
+})();
+</script>
+{% endblock %}

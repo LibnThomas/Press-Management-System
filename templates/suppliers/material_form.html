@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Material Supplier{% endblock %}
+{% block page_title %}Material Details{% endblock %}
+{% block content %}
+<div class="page-head"><h1 id="heading">New Material Supplier</h1><div class="actions"><a class="btn secondary" href="/suppliers/materials/">All Material Suppliers</a></div></div>
+<form id="form" autocomplete="off">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-title">Supplier Details</div>
+      <div class="grid grid-2">
+        <div class="field"><label>ID</label><input name="id" readonly></div>
+        <div class="field"><label>Name *</label><input name="name"></div>
+        <div class="field"><label>Place</label><input name="place"></div>
+        <div class="field"><label>Phone</label><input name="phone"></div>
+        <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Material</div>
+      <div class="grid grid-2">
+        <div class="field span-2"><label>Product Name</label><input name="product_name"></div>
+        <div class="field"><label>Unit</label><input name="unit"></div>
+        <div class="field"><label>Rate</label><input name="rate" type="number" step="0.01" min="0"></div>
+      </div>
+    </div>
+  </div>
+  {% include "suppliers/_form_actions.html" %}
+</form>
+{% endblock %}
+{% block scripts %}
+{% include "suppliers/_crud.html" with api="/api/suppliers/materials/" list="/suppliers/materials/" %}
+{% endblock %}

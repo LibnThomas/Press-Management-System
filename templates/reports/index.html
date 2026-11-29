@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Reports</h1></div>
+<div class="tiles">
+  <a class="tile" href="/reports/orders/work_orders/"><h3>Work Orders</h3><p class="muted mb-0">Every work order with customer and delivery date.</p></a>
+  <a class="tile" href="/reports/orders/pending_works/"><h3>Pending Works</h3><p class="muted mb-0">Orders currently in production.</p></a>
+  <a class="tile" href="/reports/orders/finished_not_delivered/"><h3>Finished Not Delivered</h3><p class="muted mb-0">Binding finished, delivery pending.</p></a>
+  <a class="tile" href="/reports/orders/delivered_not_billed/"><h3>Delivered Not Billed</h3><p class="muted mb-0">Delivered orders whose payment is pending.</p></a>
+  <a class="tile" href="/reports/orders/not_attended/"><h3>Not Attended</h3><p class="muted mb-0">Orders nobody has started yet.</p></a>
+  <a class="tile" href="/reports/invoices/"><h3>Invoice Report</h3><p class="muted mb-0">Paid or pending bills between two dates.</p></a>
+</div>
+{% endblock %}

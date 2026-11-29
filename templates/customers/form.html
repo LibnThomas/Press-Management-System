@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Customer{% endblock %}
+{% block page_title %}Customer Registration{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1 id="heading">New Customer</h1>
+  <div class="actions"><a class="btn secondary" href="/customers/">All Customers</a></div>
+</div>
+<form id="form" class="card" autocomplete="off">
+  <div class="card-title">Customer Details</div>
+  <div class="grid grid-2">
+    <div class="field"><label>ID</label><input name="id" readonly></div>
+    <div class="field"><label>Name *</label><input name="name" required></div>
+    <div class="field span-2"><label>Address</label><textarea name="address" rows="3"></textarea></div>
+    <div class="field"><label>Phone No</label><input name="phone" type="tel"></div>
+    <div class="field"><label>Email</label><input name="email"></div>
+    <div class="field"><label>GSTIN</label><input name="gstin"></div>
+  </div>
+  <div class="card-title mt-2">Contact Persons</div>
+  <div class="tabs">
+    <button type="button" class="active" data-tab="c1">Contact 1</button>
+    <button type="button" data-tab="c2">Contact 2</button>
+    <button type="button" data-tab="c3">Contact 3</button>
+    <button type="button" data-tab="c4">Contact 4</button>
+  </div>
+  {% for n in "1234" %}
+  <div class="tab-panel {% if forloop.first %}active{% endif %}" id="c{{ n }}">
+    <div class="grid grid-2">
+      <div class="field"><label>Name</label><input name="contact{{ n }}_name"></div>
+      <div class="field"><label>Phone No</label><input name="contact{{ n }}_phone"></div>
+    </div>
+  </div>
+  {% endfor %}
+  <div class="form-actions">
+    <button type="button" class="btn danger hidden" id="delete">Delete</button>
+    <button type="button" class="btn secondary" id="clear">Clear</button>
+    <button type="submit" class="btn" id="save">Submit</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#form");
+  const id = App.pathId();
+  const reset = async () => {
+    App.clearForm(form);
+    const r = await App.api("/api/customers/next-id/");
+    form.elements["id"].value = r.next_id;
+    form.elements["name"].focus();
+  };
+  async function init() {
+    try {
+      if (id) {
+        const c = await App.api("/api/customers/" + id + "/");
+        App.fillForm(form, c);
+        App.$("#heading").textContent = "Customer " + c.id + " · " + c.name;
+        App.$("#save").textContent = "Update";
+        App.$("#delete").classList.remove("hidden");
+      } else { await reset(); }
+    } catch (err) { App.fail(err); }
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$("#save"); App.busy(btn, true);
+    try {
+      const data = App.readForm(form);
+      if (id) {
+        await App.api("/api/customers/" + id + "/", { method: "PUT", data });
+        App.ok("The details have been updated successfully.");
+      } else {
+        const c = await App.api("/api/customers/", { method: "POST", data });
+        App.ok("Customer " + c.id + " has been added to the list.");
+        await reset();
+      }
+    } catch (err) { App.fail(err); }
+    App.busy(btn, false);
+  });
+  App.$("#clear").addEventListener("click", () => { if (id) window.location = "/customers/new/"; else reset(); });
+  App.$("#delete").addEventListener("click", async () => {
+    if (!(await App.confirmBox("Delete this customer's details?", { danger: true, okText: "Delete" }))) return;
+    try { await App.api("/api/customers/" + id + "/", { method: "DELETE" }); App.ok("The details have been deleted."); setTimeout(() => window.location = "/customers/", 600); }
+    catch (err) { App.fail(err); }
+  });
+  init();
+})();
+</script>
+{% endblock %}

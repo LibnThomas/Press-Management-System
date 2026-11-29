@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Employee{% endblock %}
+{% block page_title %}Employee Register{% endblock %}
+{% block content %}
+<div class="page-head"><h1 id="heading">New Employee</h1><div class="actions"><a class="btn secondary" href="/employees/">Staff Details</a></div></div>
+<form class="card" id="form" autocomplete="off" style="max-width:820px">
+  <div class="card-title">Employee Details</div>
+  <div class="grid grid-2">
+    <div class="field"><label>ID</label><input name="id" readonly></div>
+    <div class="field"><label>Name *</label><input name="name" required></div>
+    <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
+    <div class="field"><label>Phone No</label><input name="phone"></div>
+    <div class="field"><label>Email</label><input name="email" type="email"></div>
+    <div class="field"><label>Department *</label>
+      <select name="department" required><option value="">Select</option><option>DTP</option><option>Printing</option><option>Binding</option><option>Front Office</option><option>Admin</option></select></div>
+  </div>
+  <div class="card-title mt-2">Login</div>
+  <div class="grid grid-2">
+    <div class="field"><label>User Name *</label><input name="username" required autocomplete="off"></div>
+    <div class="field"><label>Password <span id="pw-hint" class="muted"></span></label><input name="password" type="password" autocomplete="new-password"></div>
+  </div>
+  <div class="form-actions">
+    <button type="button" class="btn danger hidden" id="delete">Delete</button>
+    <button type="button" class="btn secondary" id="clear">Clear</button>
+    <button type="submit" class="btn" id="save">Submit</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#form"); const id = App.pathId();
+  async function fresh() { App.clearForm(form); const r = await App.api("/api/employees/next-id/"); form.elements["id"].value = r.next_id; App.$("#pw-hint").textContent = "*"; }
+  async function init() {
+    try {
+      if (id) {
+        const d = await App.api("/api/employees/" + id + "/");
+        App.fillForm(form, d); App.$("#heading").textContent = d.id + " · " + d.name;
+        App.$("#save").textContent = "Update"; App.$("#delete").classList.remove("hidden");
+        App.$("#pw-hint").textContent = "(leave blank to keep the current password)";
+      } else await fresh();
+    } catch (err) { App.fail(err); }
+  }
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault(); const btn = App.$("#save"); App.busy(btn, true);
+    try {
+      const data = App.readForm(form);
+      if (id) { await App.api("/api/employees/" + id + "/", { method: "PUT", data }); App.ok("Details have been updated successfully."); form.elements["password"].value = ""; }
+      else { const d = await App.api("/api/employees/", { method: "POST", data }); App.ok("Employee registered (ID " + d.id + ")."); await fresh(); }
+    } catch (err) { App.fail(err); }
+    App.busy(btn, false);
+  });
+  App.$("#clear").onclick = () => { if (id) window.location = "/employees/new/"; else fresh(); };
+  App.$("#delete").onclick = async () => {
+    if (!(await App.confirmBox("Delete this employee and their login?", { danger: true, okText: "Delete" }))) return;
+    try { const r = await App.api("/api/employees/" + id + "/", { method: "DELETE" }); App.ok(r.detail); setTimeout(() => window.location = "/employees/", 600); } catch (err) { App.fail(err); }
+  };
+  init();
+})();
+</script>
+{% endblock %}

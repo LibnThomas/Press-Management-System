@@ -1,0 +1,451 @@
+{% extends "base.html" %}
+{% block title %}Bill Payment{% endblock %}
+{% block page_title %}Bill Payment{% endblock %}
+{% block head %}
+<style>
+  .bill-grid { min-width: 1060px; table-layout: fixed; }
+  table.data.bill-grid th { font-size: .74rem; padding: .45rem .3rem; white-space: normal; line-height: 1.2; vertical-align: bottom; }
+  table.data.bill-grid td { padding: .3rem .25rem; vertical-align: top; }
+  .bill-grid input, .bill-grid select, .bill-grid textarea { width: 100%; padding: .36rem .4rem; font-size: .86rem; border-radius: 6px; }
+  .bill-grid textarea { min-height: 33px; height: 33px; resize: vertical; }
+  .bill-grid .c-order { width: 132px; } .bill-grid .c-name { width: 15%; } .bill-grid .c-desc { width: 14%; }
+  .bill-grid .c-hsn { width: 78px; } .bill-grid .c-qty { width: 66px; } .bill-grid .c-rate { width: 80px; }
+  .bill-grid .c-value { width: 90px; } .bill-grid .c-tax { width: 58px; } .bill-grid .c-out { width: 86px; }
+  .bill-grid .c-act { width: 68px; text-align: right; white-space: nowrap; }
+  table.data.bill-grid td.out { padding-top: .55rem; }
+  .bill-grid input[type=number] { -moz-appearance: textfield; }
+  .bill-grid input[type=number]::-webkit-inner-spin-button, .bill-grid input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  .bill-grid input[type=number] { text-align: right; }
+  .bill-grid .out { text-align: right; font-weight: 600; white-space: nowrap; }
+  .bill-grid tr.dirty td { background: #fff8e6; }
+  .bill-grid tr.new-row td { background: #f4fbf4; }
+  .bill-grid tr.dirty.new-row td { background: #fff8e6; }
+  .bill-grid .ref { font-size: .75rem; color: var(--muted); margin-top: .15rem; }
+  .bill-grid .row-btn { padding: .3rem .5rem; }
+  .bill-grid .row-btn[hidden] { display: none; }
+  .bill-grid th .sub { font-weight: 400; color: var(--muted); }
+  .bill-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: .8rem; }
+  .unsaved-note { color: var(--warning); font-size: .85rem; }
+  /* previous bills: searchable dropdown */
+  .page-head .actions { align-items: center; }
+  .bill-picker { position: relative; width: 340px; max-width: 100%; }
+  .bp-box { position: relative; }
+  .bp-box input { padding-right: 2.2rem; }
+  .bp-caret { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--muted);
+    width: 30px; height: 30px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; }
+  .bp-caret:hover { background: var(--primary-50); color: var(--primary-700); }
+  .bp-list { position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: .3rem; list-style: none;
+    background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(20, 20, 50, .16);
+    max-height: 340px; overflow-y: auto; }
+  .bp-list[hidden] { display: none; }
+  .bp-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .1rem .6rem; align-items: center;
+    padding: .45rem .6rem; border-radius: 8px; cursor: pointer; }
+  .bp-list li.active, .bp-list li:hover { background: var(--primary-50); }
+  .bp-list li.current { box-shadow: inset 3px 0 0 var(--primary); }
+  .bp-list .bp-no { font-weight: 700; color: var(--primary-700); min-width: 2.6rem; }
+  .bp-list .bp-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bp-list .bp-meta { grid-column: 2 / 4; font-size: .8rem; color: var(--muted); }
+  .bp-list li.bp-empty, .bp-list li.bp-more { display: block; cursor: default; color: var(--muted); font-size: .85rem; background: none; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Invoice No: <span id="inv-no">–</span> <span id="inv-status"></span></h1>
+    <div class="muted" id="inv-date"></div>
+  </div>
+  <div class="actions">
+    <div class="bill-picker" id="bill-picker">
+      <div class="bp-box">
+        <input id="open-no" type="text" placeholder="Select or search a previous bill…" autocomplete="off" role="combobox"
+               aria-label="Previous bills" aria-expanded="false" aria-controls="bp-list" aria-autocomplete="list">
+        <button type="button" class="bp-caret" tabindex="-1" aria-label="Show previous bills">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+      </div>
+      <ul class="bp-list" id="bp-list" role="listbox" hidden></ul>
+    </div>
+    <button class="btn navy" id="open-btn" type="button">Open</button>
+    <a class="btn slate" href="/billing/new/">New Bill</a>
+  </div>
+</div>
+
+<form class="card mb-0" id="cust-form" autocomplete="off">
+  <div class="card-title">Customer Details</div>
+  <div class="grid grid-4">
+    <div class="field"><label>Customer ID</label><input name="customer" list="dl-ids" id="cust-id"></div>
+    <div class="field span-2"><label>Name *</label><input name="customer_name" list="dl-names" id="cust-name"></div>
+    <div class="field"><label>Phone No</label><input name="customer_phone"></div>
+    <div class="field span-2"><label>Address</label><input name="customer_address"></div>
+    <div class="field"><label>Email</label><input name="customer_email"></div>
+    <div class="field"><label>GSTIN</label><input name="customer_gstin"></div>
+  </div>
+</form>
+
+<div class="card mt-2">
+  <div class="card-title">Bill Items
+    <span class="sub">type straight into the table · choose an order to fill the line · Enter or ✓ saves a line</span>
+    <button class="btn sm" type="button" id="add-row">+ Add Row</button>
+  </div>
+  <div class="table-wrap">
+    <table class="data bill-grid">
+      <thead><tr>
+        <th class="c-order">Order No</th><th class="c-name">Item Name *</th>
+        <th class="c-desc">Description <span class="sub">(not printed)</span></th>
+        <th class="c-hsn">HSN Code *</th><th class="c-qty num">Qty *</th><th class="c-rate num">Item Rate *</th>
+        <th class="c-value num">Item Value *</th><th class="c-tax num">Tax % *</th><th class="c-out num">Tax Amount</th>
+        <th class="c-out num">Net Amount</th><th class="c-act"></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <div class="bill-foot">
+    <div>
+      <div class="muted small">Amount in words</div>
+      <div class="readout" id="words">–</div>
+      <div class="muted small mt-1">Tax summary: CGST ₹<span id="cgst">0.00</span> · SGST ₹<span id="sgst">0.00</span> · Total tax ₹<span id="ttax">0.00</span></div>
+      <div class="unsaved-note hidden" id="unsaved">Some lines have unsaved changes (highlighted). Save them with ✓, Enter or the Save button.</div>
+    </div>
+    <div class="totals">
+      <span class="muted">Grand Total</span>
+      <span class="grand">₹ <span id="grand">0.00</span></span>
+    </div>
+  </div>
+  <div class="form-actions">
+    <button class="btn danger hidden" id="delete-bill">Delete Bill</button>
+    <button class="btn neutral" id="clear">Clear</button>
+    <button class="btn" id="save">Save</button>
+    <button class="btn success" id="print">Print</button>
+  </div>
+</div>
+<datalist id="dl-ids"></datalist><datalist id="dl-names"></datalist><datalist id="dl-hsn"></datalist>
+<datalist id="dl-tax"><option value="0"><option value="5"><option value="12"><option value="18"><option value="28"></datalist>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const cf = App.$("#cust-form"), tbody = App.$("#rows");
+  const C = (n) => cf.elements[n];
+  const INSTANT = "__instant";
+  const FIELDS = ["item_name", "description", "hsn_code", "quantity", "rate", "value", "tax_percent"];
+  let meta = null, invoice = null, billable = [], rows = [], seq = 0;
+  const number = App.pathId();
+
+  // Math.Round of the original program: an exact half goes to the even number
+  const roundNet = (v) => { const f = Math.floor(v), d = v - f; return Math.abs(d - 0.5) < 1e-9 ? (f % 2 === 0 ? f : f + 1) : Math.round(v); };
+  const money = (v) => App.money(v);
+  const paid = () => !!(invoice && invoice.status === "paid");
+
+  /* ------------------------------------------------------------ rows */
+  function fromItem(it) {
+    return { key: ++seq, id: it.id, order: it.order, reference: it.reference, instant: !it.order,
+      item_name: it.item_name, description: it.description || "", hsn_code: it.hsn_code,
+      quantity: String(App.num(it.quantity)), rate: String(App.num(it.rate)), value: String(App.num(it.value)),
+      tax_percent: String(App.num(it.tax_percent)), dirty: false };
+  }
+  function blankRow() {
+    return { key: ++seq, id: null, order: null, reference: "", instant: false, item_name: "", description: "",
+      hsn_code: "", quantity: "", rate: "", value: "", tax_percent: "", dirty: false };
+  }
+  function amounts(r) {
+    const value = App.num(r.value);
+    if (String(r.tax_percent).trim() === "") return { tax: null, net: value };
+    const tax = roundNet(value / 100 * App.num(r.tax_percent));
+    return { tax, net: value + tax };
+  }
+  function orderOptions(r) {
+    const used = new Set(rows.filter((x) => x !== r && x.order).map((x) => String(x.order)));
+    const opts = billable.filter((o) => !used.has(String(o.id))).map((o) => ({ value: String(o.id), label: o.id + " – " + o.job_title }));
+    if (r.order && !opts.some((o) => o.value === String(r.order))) opts.unshift({ value: String(r.order), label: r.order + " (on this bill)" });
+    const instantLabel = r.instant && r.reference ? "Instant item (" + r.reference + ")" : "Instant item (no order)";
+    let html = '<option value="">' + (billable.length || r.order ? "Select order" : "No unbilled orders") + "</option>";
+    opts.forEach((o) => { html += '<option value="' + App.esc(o.value) + '">' + App.esc(o.label) + "</option>"; });
+    html += '<option value="' + INSTANT + '">' + App.esc(instantLabel) + "</option>";
+    return html;
+  }
+  function rowHtml(r, i) {
+    const lock = paid() ? " disabled" : "";
+    const a = amounts(r);
+    const input = (f, extra) => '<input data-f="' + f + '" value="' + App.esc(r[f]) + '"' + (extra || "") + lock + ">";
+    const num = (f) => input(f, ' type="number" step="0.01" min="0" inputmode="decimal"');
+    return '<tr data-key="' + r.key + '" class="' + (r.dirty ? "dirty " : "") + (r.id ? "" : "new-row") + '">' +
+      '<td class="c-order"><select data-f="order"' + lock + ">" + orderOptions(r) + "</select>" +
+        (r.reference ? '<div class="ref">Ref: ' + App.esc(r.reference) + "</div>" : "") + "</td>" +
+      '<td class="c-name">' + input("item_name", ' aria-label="Item name"') + "</td>" +
+      '<td class="c-desc"><textarea data-f="description" rows="1" aria-label="Description"' + lock + ">" + App.esc(r.description) + "</textarea></td>" +
+      '<td class="c-hsn">' + input("hsn_code", ' list="dl-hsn" aria-label="HSN code"') + "</td>" +
+      '<td class="c-qty">' + num("quantity") + "</td>" +
+      '<td class="c-rate">' + num("rate") + "</td>" +
+      '<td class="c-value">' + num("value") + "</td>" +
+      '<td class="c-tax">' + input("tax_percent", ' type="number" step="0.01" min="0" list="dl-tax" aria-label="Tax percent"') + "</td>" +
+      '<td class="c-out out" data-out="tax">' + (a.tax === null ? "–" : money(a.tax)) + "</td>" +
+      '<td class="c-out out" data-out="net">' + money(a.net) + "</td>" +
+      '<td class="c-act">' + (paid() ? "" :
+        '<button class="btn sm success row-btn" type="button" data-act="save" title="Save this line" aria-label="Save this line"' + (r.dirty || !r.id ? "" : " hidden") + ">✓</button> " +
+        '<button class="btn sm danger row-btn" type="button" data-act="remove" title="Remove this line" aria-label="Remove this line">✕</button>') + "</td></tr>";
+  }
+  function renderRows() {
+    tbody.innerHTML = rows.length ? rows.map(rowHtml).join("") :
+      '<tr class="empty"><td colspan="11">No items on this bill yet. Click “+ Add Row”.</td></tr>';
+    App.$$("select[data-f=order]", tbody).forEach((sel) => {
+      const r = rowOf(sel);
+      sel.value = r.instant ? INSTANT : (r.order ? String(r.order) : "");
+    });
+    totals();
+  }
+  const rowOf = (el) => rows.find((r) => String(r.key) === el.closest("tr").dataset.key);
+  function refreshRow(r) {
+    const tr = tbody.querySelector('tr[data-key="' + r.key + '"]');
+    if (!tr) return;
+    const a = amounts(r);
+    App.$('[data-out="tax"]', tr).textContent = a.tax === null ? "–" : money(a.tax);
+    App.$('[data-out="net"]', tr).textContent = money(a.net);
+    tr.classList.toggle("dirty", r.dirty);
+    const saveBtn = App.$('[data-act="save"]', tr); if (saveBtn) saveBtn.hidden = !(r.dirty || !r.id);
+    FIELDS.forEach((f) => { const el = App.$('[data-f="' + f + '"]', tr); if (el && el !== document.activeElement) el.value = r[f]; });
+    totals();
+  }
+  function totals() {
+    let grand = 0, tax = 0;
+    rows.forEach((r) => { const a = amounts(r); grand += a.net; tax += a.tax || 0; });
+    App.$("#grand").textContent = money(grand);
+    App.$("#ttax").textContent = money(tax);
+    App.$("#cgst").textContent = money(tax / 2);
+    App.$("#sgst").textContent = money(tax / 2);
+    const unsaved = rows.some((r) => r.dirty);
+    App.$("#unsaved").classList.toggle("hidden", !unsaved);
+    App.$("#words").textContent = unsaved ? "– (save to update)" : (invoice && invoice.items.length ? invoice.amount_in_words : "–");
+  }
+
+  /* ---------------------------------------------------- editing a line */
+  tbody.addEventListener("input", (e) => {
+    const f = e.target.dataset.f;
+    if (!f || f === "order") return;
+    const r = rowOf(e.target);
+    r[f] = e.target.value;
+    r.dirty = true;
+    const q = App.num(r.quantity);
+    if ((f === "quantity" || f === "rate") && r.rate !== "" && r.quantity !== "") r.value = String(roundNet(q * App.num(r.rate)));
+    if (f === "value" && q) r.rate = String(roundNet(App.num(r.value) / q));
+    refreshRow(r);
+  });
+  tbody.addEventListener("change", (e) => {
+    if (e.target.dataset.f !== "order") return;
+    const r = rowOf(e.target), v = e.target.value;
+    r.dirty = true;
+    if (v === INSTANT) { r.instant = true; r.order = null; if (!r.id || !r.reference.startsWith("CP")) r.reference = ""; }
+    else if (v) {
+      r.instant = false; r.order = v; r.reference = "";
+      const o = billable.find((x) => String(x.id) === v);
+      if (o) {  // fill the line from the work order, like "Add Item To Bill" did
+        r.item_name = o.job_title; r.description = o.description || o.job_title;
+        r.quantity = String(App.num(o.copies)); r.rate = String(App.num(o.rate)); r.value = String(App.num(o.total));
+      }
+    } else { r.instant = false; r.order = null; }
+    renderRows();
+    const name = tbody.querySelector('tr[data-key="' + r.key + '"] [data-f="hsn_code"]'); if (name) name.focus();
+  });
+  tbody.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && e.target.dataset.f) { e.preventDefault(); saveRow(rowOf(e.target)).catch(App.fail); }
+  });
+  tbody.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const r = rowOf(btn);
+    if (btn.dataset.act === "save") { App.busy(btn, true); try { await saveRow(r); } catch (err) { App.fail(err); } App.busy(btn, false); return; }
+    if (!r.id) { rows = rows.filter((x) => x !== r); renderRows(); return; }
+    if (!(await App.confirmBox("Do you want to delete this item from this bill?\nIf you delete it, the order will reappear in this customer's billing list.", { danger: true, okText: "Remove" }))) return;
+    try {
+      const res = await App.api("/api/invoices/" + invoice.number + "/items/" + r.id + "/", { method: "DELETE" });
+      rows = rows.filter((x) => x !== r);
+      await afterServer(res.invoice);
+      App.ok(res.detail);
+    } catch (err) { App.fail(err); }
+  });
+
+  async function ensureInvoice() {
+    if (invoice) return invoice;
+    const cust = App.readForm(cf);
+    if (!cust.customer_name) throw new Error("Select the customer first.");
+    cust.customer = cust.customer || null;
+    invoice = await App.api("/api/invoices/", { method: "POST", data: cust });
+    return invoice;
+  }
+  function payload(r) {
+    const data = {};
+    FIELDS.forEach((f) => { data[f] = typeof r[f] === "string" ? r[f].trim() : r[f]; });
+    if (r.instant) data.instant = true; else data.order = r.order;
+    return data;
+  }
+  /** Save one line (new lines are added, existing ones changed in place). */
+  async function saveRow(r) {
+    if (!r || paid()) return;
+    if (!r.instant && !r.order) throw new Error("Line " + (rows.indexOf(r) + 1) + ": select the order number (or choose Instant item).");
+    await ensureInvoice();
+    const url = "/api/invoices/" + invoice.number + "/items/" + (r.id ? r.id + "/" : "");
+    const res = await App.api(url, { method: r.id ? "PUT" : "POST", data: payload(r) });
+    r.id = res.item_id; r.dirty = false;
+    await afterServer(res.invoice, r);
+    App.ok(res.detail);
+  }
+  /** Take the server's copy of the bill: saved lines are refreshed, unsaved edits stay as typed. */
+  async function afterServer(inv, justSaved) {
+    invoice = inv;
+    const byId = {}; inv.items.forEach((it) => { byId[it.id] = it; });
+    rows = rows.filter((r) => !r.id || byId[r.id]).map((r) => (r.id && (!r.dirty || r === justSaved) ? Object.assign(fromItem(byId[r.id]), { key: r.key }) : r));
+    inv.items.forEach((it) => { if (!rows.some((r) => r.id === it.id)) rows.push(fromItem(it)); });
+    meta = await App.api("/api/invoices/meta/");
+    await loadBillable();
+    renderAll();
+  }
+
+  /* ------------------------------------------------------- the bill */
+  function lockCustomer(lock) { App.$$("input", cf).forEach((i) => { i.readOnly = lock; }); }
+  function fillCustomer(c) {
+    if (!c) return;
+    C("customer").value = c.id; C("customer_name").value = c.name; C("customer_address").value = c.address || "";
+    C("customer_phone").value = c.phone || ""; C("customer_email").value = c.email || ""; C("customer_gstin").value = c.gstin || "";
+    loadBillable().then(renderRows);
+  }
+  async function loadBillable() {
+    const id = C("customer").value;
+    billable = id ? await App.api("/api/invoices/billable-orders/?customer=" + encodeURIComponent(id)) : [];
+  }
+  function renderAll() {
+    App.$("#inv-no").textContent = invoice ? invoice.number : (meta ? meta.next_number : "–");
+    App.$("#inv-status").innerHTML = invoice ? App.badge(invoice.status, invoice.status_display) : App.badge("draft", "New");
+    App.$("#inv-date").textContent = "Bill date: " + App.date(invoice ? invoice.date : App.today());
+    renderRows();
+    lockCustomer(!!(invoice && invoice.items.length) || paid());
+    App.$("#add-row").classList.toggle("hidden", paid());
+    App.$("#save").disabled = paid();
+    App.$("#delete-bill").classList.toggle("hidden", !invoice || paid());
+    if (invoice && window.location.pathname !== "/billing/" + invoice.number + "/") history.replaceState(null, "", "/billing/" + invoice.number + "/");
+  }
+
+  async function init() {
+    try {
+      meta = await App.api("/api/invoices/meta/");
+      App.setOptions("#dl-ids", meta.customers.map((c) => ({ value: c.id, label: c.name })));
+      App.setOptions("#dl-names", meta.customers.map((c) => c.name));
+      App.setOptions("#dl-hsn", meta.hsn_codes);
+      if (number) {
+        invoice = await App.api("/api/invoices/" + number + "/");
+        App.fillForm(cf, Object.assign({}, invoice, { customer: invoice.customer || "" }));
+        rows = invoice.items.map(fromItem);
+        await loadBillable();
+      }
+      if (!rows.length && !paid()) rows.push(blankRow());
+      renderAll();
+    } catch (err) { App.fail(err); }
+  }
+
+  C("customer").addEventListener("change", () => fillCustomer(meta.customers.find((c) => String(c.id) === C("customer").value.trim())));
+  C("customer_name").addEventListener("change", () => fillCustomer(meta.customers.find((c) => c.name.toLowerCase() === C("customer_name").value.trim().toLowerCase())));
+  App.$("#add-row").onclick = () => {
+    rows.push(blankRow()); renderRows();
+    const sel = tbody.querySelector("tr:last-child select[data-f=order]"); if (sel) sel.focus();
+  };
+
+  async function saveBill() {
+    if (paid()) return invoice;
+    // unsaved lines first (empty new lines are skipped)
+    for (const r of rows.slice()) {
+      const empty = !r.id && !r.order && !r.instant && FIELDS.every((f) => String(r[f]).trim() === "");
+      if (empty) { rows = rows.filter((x) => x !== r); continue; }
+      if (r.dirty || !r.id) await saveRow(r);
+    }
+    if (!invoice || !invoice.items.length) throw new Error("Add at least one item before saving the bill.");
+    await App.api("/api/invoices/" + invoice.number + "/", { method: "PUT", data: Object.assign(App.readForm(cf), { customer: C("customer").value || null }) });
+    const r = await App.api("/api/invoices/" + invoice.number + "/save/", { method: "POST" });
+    invoice = r.invoice; renderAll();
+    return invoice;
+  }
+  App.$("#save").onclick = async (e) => { const b = e.currentTarget; App.busy(b, true); try { await saveBill(); App.ok("Bill saved."); } catch (err) { App.fail(err); } App.busy(b, false); };
+  // the print type (Original / Duplicate / Triplicate) is chosen on the Print Preview / Settings page
+  App.$("#print").onclick = async () => {
+    try { const inv = await saveBill(); window.open("/print/invoice/" + inv.number + "/", "_blank"); }
+    catch (err) { App.fail(err); }
+  };
+  App.$("#clear").onclick = () => { window.location = "/billing/new/"; };
+  /* ------------------------------------------- previous bills dropdown */
+  (function billPicker() {
+    const input = App.$("#open-no"), list = App.$("#bp-list"), MAX = 60;
+    let bills = null, shown = [], active = -1;
+    const label = (b) => "#" + b.number + " – " + b.customer_name;
+    async function load() {
+      if (bills) return bills;
+      bills = await App.api("/api/invoices/");
+      bills.sort((a, b) => b.number - a.number);  // latest first
+      return bills;
+    }
+    function matches(b, q) {
+      if (!q) return true;
+      q = q.replace(/^#/, "").toLowerCase();
+      if (/^\d+$/.test(q)) return String(b.number).startsWith(q) || (q.length >= 4 && (b.customer_phone || "").includes(q));
+      return (b.customer_name || "").toLowerCase().includes(q) || (b.customer_phone || "").includes(q) || App.date(b.date).includes(q);
+    }
+    function draw() {
+      const q = input.value.trim();
+      const found = bills.filter((b) => matches(b, q));
+      shown = found.slice(0, MAX);
+      active = shown.length ? 0 : -1;
+      const current = invoice ? invoice.number : null;
+      list.innerHTML = shown.map((b, i) =>
+        '<li role="option" id="bp-' + b.number + '" data-i="' + i + '" class="' + (i === active ? "active " : "") + (b.number === current ? "current" : "") + '">' +
+        '<span class="bp-no">#' + b.number + '</span><span class="bp-name">' + App.esc(b.customer_name) + "</span>" +
+        App.badge(b.status, b.status_display) +
+        '<span class="bp-meta">' + App.date(b.date) + " · ₹ " + App.money(b.total) + (b.customer_phone ? " · " + App.esc(b.customer_phone) : "") + "</span></li>").join("") +
+        (found.length > MAX ? '<li class="bp-more">Showing the latest ' + MAX + " of " + found.length + " – type to narrow the list.</li>" : "") +
+        (found.length ? "" : '<li class="bp-empty">No bill matches “' + App.esc(q) + "”.</li>");
+      highlight();
+    }
+    function highlight() {
+      App.$$("li[data-i]", list).forEach((li) => li.classList.toggle("active", +li.dataset.i === active));
+      const li = list.querySelector('li[data-i="' + active + '"]');
+      if (li) { li.scrollIntoView({ block: "nearest" }); input.setAttribute("aria-activedescendant", li.id); }
+    }
+    async function open() {
+      try { await load(); } catch (err) { App.fail(err); return; }
+      list.hidden = false; input.setAttribute("aria-expanded", "true"); draw();
+    }
+    function close() { list.hidden = true; input.setAttribute("aria-expanded", "false"); }
+    function go(b) { close(); input.value = label(b); window.location = "/billing/" + b.number + "/"; }
+    input.addEventListener("focus", open);
+    input.addEventListener("click", open);
+    input.addEventListener("input", () => { if (bills) { list.hidden = false; draw(); } else open(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (list.hidden) { open(); return; }
+        if (shown.length) { active = (active + (e.key === "ArrowDown" ? 1 : -1) + shown.length) % shown.length; highlight(); }
+      } else if (e.key === "Enter") { e.preventDefault(); App.$("#open-btn").click(); }
+      else if (e.key === "Escape") close();
+    });
+    list.addEventListener("mousedown", (e) => {  // mousedown so the choice happens before the box loses focus
+      const li = e.target.closest("li[data-i]");
+      if (li) { e.preventDefault(); go(shown[+li.dataset.i]); }
+    });
+    App.$(".bp-caret").addEventListener("mousedown", (e) => { e.preventDefault(); if (list.hidden) { input.focus(); open(); } else close(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#bill-picker")) close(); });
+    App.$("#open-btn").onclick = async () => {
+      const typed = input.value.trim().replace(/^#/, "");
+      if (/^\d+$/.test(typed)) { window.location = "/billing/" + typed + "/"; return; }  // a bill number typed in full
+      if (!list.hidden && active >= 0 && shown[active]) { go(shown[active]); return; }
+      const picked = typed.match(/^(\d+) – /);  // "#12 – Customer" left in the box after choosing
+      if (picked) { window.location = "/billing/" + picked[1] + "/"; return; }
+      await open();
+      App.fail(new Error("Choose a bill from the list, or type its number."));
+    };
+  })();
+  App.$("#delete-bill").onclick = async () => {
+    if (!(await App.confirmBox("Delete bill " + invoice.number + "? Its orders will go back to billing.", { danger: true, okText: "Delete Bill" }))) return;
+    try { const r = await App.api("/api/invoices/" + invoice.number + "/", { method: "DELETE" }); App.ok(r.detail); setTimeout(() => { window.location = "/billing/new/"; }, 600); }
+    catch (err) { App.fail(err); }
+  };
+  window.addEventListener("beforeunload", (e) => { if (rows.some((r) => r.dirty)) { e.preventDefault(); e.returnValue = ""; } });
+  init();
+})();
+</script>
+{% endblock %}

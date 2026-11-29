@@ -1,0 +1,23 @@
+{% extends "print/base_print.html" %}
+{% block doc_title %}Estimate {{ estimate.id }}{% endblock %}
+{% block doc_summary %}
+  <div class="doc-type">Estimate</div>
+  <div class="doc-title">Estimate No {{ estimate.id }}</div>
+  <div class="doc-sub">{{ estimate.party_name }}<br>{{ estimate.date|date:"d-m-Y" }}</div>
+{% endblock %}
+{% block cancel_url %}/billing/estimate/{% endblock %}
+{% block body %}
+<h2 class="center" style="margin:6px 0">Billing Instruction</h2>
+<table>
+  <tr><td>Party Name: <strong>{{ estimate.party_name }}</strong></td><td class="num">Date: <strong>{{ estimate.date|date:"d-m-Y" }}</strong></td></tr>
+</table><br>
+<table>
+  <tr><th>Sl No</th><th>Item</th><th class="num">QTY</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+  {% for it in estimate.items.all %}
+  <tr><td>{{ forloop.counter }}</td><td>{{ it.product_name }}</td><td class="num">{{ it.quantity|floatformat:"-2" }}</td><td class="num">{{ it.rate|floatformat:2 }}</td><td class="num">{{ it.amount|floatformat:2 }}</td></tr>
+  {% endfor %}
+  <tr><td colspan="4" class="num"><strong>Total:</strong></td><td class="num"><strong>{{ estimate.total|floatformat:2 }}</strong></td></tr>
+</table>
+<p class="center" style="margin-top:24px;font-weight:bold">This is not an Invoice</p>
+<table style="border:0;margin-top:40px"><tr><td style="border:0"></td><td style="border:0;width:35%;text-align:center;border-top:1px solid #333">Signature</td></tr></table>
+{% endblock %}

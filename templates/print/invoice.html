@@ -1,0 +1,88 @@
+{% extends "print/base_print.html" %}
+{% block doc_title %}Invoice {{ invoice.number }}{% endblock %}
+{% block style %}<style>
+  .inv td, .inv th { font-size: 12px; }
+  .inv-head { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px }
+  .inv-head .right { text-align:right }
+  .ttl { background:#111;color:#fff;font-weight:bold;font-size:16px;letter-spacing:.5px;text-align:center;padding:4px 18px;border-radius:2px;
+         -webkit-print-color-adjust:exact;print-color-adjust:exact }
+  .copy-line { display:flex; align-items:center; margin:2px 0 }
+  .box { position:relative;display:inline-block;width:13px;height:13px;border:1.5px solid #222;border-radius:3px;margin-right:7px;flex:0 0 auto }
+  .box.on::after { content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid #111;border-width:0 2px 2px 0;transform:rotate(45deg) }
+  .copy-name.on { font-weight:bold }
+  .items td { border-top:0;border-bottom:0 } .items tr.last td { border-bottom:1px solid #333 }
+</style>{% endblock %}
+{% block doc_summary %}
+  <div class="doc-type">Tax Invoice</div>
+  <div class="doc-title">Invoice No {{ invoice.number }}</div>
+  <div class="doc-sub">{{ invoice.customer_name }}<br>{{ invoice.date|date:"d-m-Y" }} · ₹ {{ invoice.total|floatformat:2 }}</div>
+{% endblock %}
+{% block settings %}
+  <div class="pp-field">
+    <label for="copy">Print type *</label>
+    <select id="copy">
+      <option value="">Select print type…</option>
+      {% for key, label in copy_types %}<option value="{{ key }}"{% if copy == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <span class="hint">The chosen copy is ticked on the invoice.</span>
+  </div>
+  <div class="pp-warn" id="copy-warn" role="alert" hidden>Please select the print type (Original, Duplicate or Triplicate) before printing.</div>
+{% endblock %}
+{% block cancel_url %}/billing/{{ invoice.number }}/{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var sel = document.getElementById("copy"), warn = document.getElementById("copy-warn");
+  function tick() {
+    document.querySelectorAll(".sheet [data-copy]").forEach(function (el) { el.classList.toggle("on", el.getAttribute("data-copy") === sel.value); });
+    var url = new URL(window.location.href);
+    if (sel.value) url.searchParams.set("copy", sel.value); else url.searchParams.delete("copy");
+    history.replaceState(null, "", url);
+    if (sel.value) { warn.hidden = true; sel.classList.remove("need"); }
+  }
+  sel.addEventListener("change", tick);
+  // printing waits until a print type is chosen
+  PressPrint.check = function () {
+    if (sel.value) return true;
+    warn.hidden = false; sel.classList.add("need"); sel.focus();
+    return false;
+  };
+})();
+</script>
+{% endblock %}
+{% block body %}
+<table class="inv">
+  <tr><td colspan="2"><div class="inv-head">
+      <div>Invoice No: <strong>{{ invoice.number }}</strong></div>
+      <div class="ttl">Tax Invoice</div>
+      <div class="right">Date: <strong>{{ invoice.date|date:"d-m-Y" }}</strong></div>
+  </div></td></tr>
+  <tr><td style="width:55%;height:96px">Bill To,<br><strong>{{ invoice.customer_name }}</strong><br>{{ invoice.customer_address|linebreaksbr }}
+        {% if invoice.customer_phone %}<br>Ph: {{ invoice.customer_phone }}{% endif %}
+        <br><br>GST No: {{ invoice.customer_gstin }}</td>
+      <td>{% for key, label in copy_types %}<div class="copy-line"><span class="box{% if copy == key %} on{% endif %}" data-copy="{{ key }}"></span><span class="copy-name{% if copy == key %} on{% endif %}" data-copy="{{ key }}">{{ label }}</span></div>{% endfor %}
+        <div class="center" style="margin-top:10px">Place of Supply: {{ company.place_of_supply }}</div></td></tr>
+</table>
+<table class="inv items" style="border-top:0">
+  <tr><th>Sl No</th><th>Description</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Value</th><th class="num">Tax %</th><th class="num">Tax Value</th><th class="num">Net Amount</th></tr>
+  {% for it in items %}
+  <tr><td>{{ forloop.counter }}</td><td>{{ it.item_name }}<br><span class="muted">Order: {{ it.reference }}</span></td>
+    <td>{{ it.hsn_code }}</td><td class="num">{{ it.quantity|floatformat:"-2" }}</td><td class="num">{{ it.rate|floatformat:2 }}</td><td class="num">{{ it.value|floatformat:2 }}</td>
+    <td class="num">{{ it.tax_percent|floatformat:"-2" }}</td><td class="num">{{ it.tax_amount|floatformat:2 }}</td><td class="num">{{ it.net_amount|floatformat:2 }}</td></tr>
+  {% endfor %}
+  {% for _ in filler_rows %}<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+  <tr class="last"><td colspan="9" style="padding:0"></td></tr>
+</table>
+<table class="inv" style="border-top:0">
+  <tr><td rowspan="2" class="center" style="width:45%;vertical-align:middle"><strong>Tax Summary</strong></td><th class="center">CGST Amount</th><th class="center">SGST Amount</th><th class="center">Total Tax</th></tr>
+  <tr><td class="center">{{ invoice.cgst|floatformat:2 }}</td><td class="center">{{ invoice.sgst|floatformat:2 }}</td><td class="center">{{ invoice.total_tax|floatformat:2 }}</td></tr>
+  <tr><td style="height:60px">Total Amount in Words<br><strong>{{ invoice.amount_in_words }}</strong></td><td colspan="3" class="num">Total Amount<br><strong style="font-size:18px">₹ {{ invoice.total|floatformat:2 }}</strong></td></tr>
+  <tr><td colspan="4">Declaration: We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.</td></tr>
+  <tr><td style="height:90px"><em>Account Details,</em><br>
+      A/c Name : {{ company.bank_account_name }}<br>Bank Name : {{ company.bank_name }}<br>A/c No : {{ company.bank_account_no }}<br>Branch &amp; IFSC : {{ company.bank_branch_ifsc }}</td>
+    <td colspan="3" class="center"><strong style="font-size:11px">For {{ company.name|upper }}</strong><br><br><br><br>Authorised Signature</td></tr>
+</table>
+<div class="center" style="margin-top:6px">{{ company.invoice_footer }}</div>
+<div class="band">{{ company.invoice_slogan }}</div>
+{% if invoice.status == "draft" %}<p class="center muted">DRAFT – not yet saved</p>{% endif %}
+{% endblock %}

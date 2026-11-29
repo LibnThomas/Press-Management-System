@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Production Controller{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Welcome{% if current_employee %}, {{ current_employee.name }}{% endif %}</h1>
+    <div class="muted">{{ company.address }} · GSTIN {{ company.gstin }}</div>
+  </div>
+  <div class="actions">
+    <a class="btn" href="/orders/new/">+ New Order</a>
+    <a class="btn secondary" href="/billing/new/">New Invoice</a>
+  </div>
+</div>
+
+<div class="grid grid-4 mb-2" id="stats">
+  <a class="stat" href="/orders/monitor/?view=in_production"><span class="num" data-k="in_production">–</span><span class="lbl">In Production</span></a>
+  <a class="stat" href="/orders/monitor/?view=completed_undelivered"><span class="num" data-k="completed_undelivered">–</span><span class="lbl">Completed Undelivered</span></a>
+  <a class="stat" href="/orders/monitor/?view=delivered_not_billed"><span class="num" data-k="delivered_not_billed">–</span><span class="lbl">Delivered Not Billed</span></a>
+  <a class="stat" href="/billing/payments/"><span class="num" data-k="pending_bills">–</span><span class="lbl">Bills awaiting payment · ₹<span data-k="pending_amount">0</span></span></a>
+</div>
+
+<div class="grid" style="grid-template-columns: minmax(0,2fr) minmax(280px,1fr)">
+  <div>
+    <div class="tiles">
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-users"/></svg> Customer</h3>
+        <ul><li><a href="/customers/">Customers</a></li><li><a href="/customers/new/">New Customer</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-file"/></svg> Work Order</h3>
+        <ul><li><a href="/orders/new/">New Order</a></li><li><a href="/orders/list/">Consult Order</a></li><li><a href="/orders/new/?kind=magazine">Magazine</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-quote"/></svg> Quotes</h3>
+        <ul><li><a href="/quotes/">Quotes List</a></li><li><a href="/orders/new/?quote=1">New Quote</a></li><li><a href="/orders/new/?kind=magazine&quote=1">Magazine Quote</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-activity"/></svg> Production Monitor</h3>
+        <ul><li><a href="/orders/monitor/?view=in_production">In Production</a></li><li><a href="/orders/monitor/?view=completed_undelivered">Completed Undelivered</a></li>
+          <li><a href="/orders/monitor/?view=delivered_not_billed">Delivered Not Billed</a></li><li><a href="/orders/monitor/?view=unattended">Un Attended</a></li><li><a href="/orders/monitor/?view=finished">WOS 100%</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-receipt"/></svg> Invoices</h3>
+        <ul><li><a href="/billing/new/">New Invoice</a></li><li><a href="/billing/invoices/">Invoice List</a></li><li><a href="/billing/estimate/">Estimate</a></li><li><a href="/billing/payments/">Payment</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-box"/></svg> Suppliers</h3>
+        <ul><li><a href="/suppliers/paper/">Paper</a></li><li><a href="/suppliers/ink/">Ink</a></li><li><a href="/suppliers/materials/">Materials</a></li><li><a href="/suppliers/">All</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-printer"/></svg> Printer</h3>
+        <ul><li><a href="/suppliers/printers/">Printing Providers</a></li><li><a href="/suppliers/printers/new/">New Printer</a></li></ul></div>
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-truck"/></svg> Tools</h3>
+        <ul><li><a href="/delivery/">Delivery</a></li><li><a href="/orders/copy/">Copy Order</a></li><li><a href="/orders/delete/">Delete Order</a></li><li><a href="/calculator/">Print Estimate</a></li></ul></div>
+      {% if is_admin_role %}
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-users"/></svg> Employees</h3>
+        <ul><li><a href="/employees/">Staff Details</a></li><li><a href="/employees/new/">New Employee</a></li></ul></div>
+      {% endif %}
+      <div class="tile"><h3><svg width="20" height="20"><use href="#i-chart"/></svg> Reports</h3>
+        <ul><li><a href="/reports/orders/work_orders/">Work Orders</a></li><li><a href="/reports/orders/pending_works/">Pending Works</a></li><li><a href="/reports/invoices/">Invoice Report</a></li><li><a href="/reports/">More…</a></li></ul></div>
+    </div>
+
+    <div class="card mt-2">
+      <div class="card-title">Due soon <span class="sub">overdue, today &amp; tomorrow</span> <a class="small" href="/orders/monitor/?view=in_production">Open monitor →</a></div>
+      <div id="due"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Notifications <span class="sub">active work orders by delivery date</span></div>
+    <ul class="notice-list" id="notices"><li class="muted">Loading…</li></ul>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(async function () {
+  try {
+    const d = await App.api("/api/dashboard/");
+    Object.entries(d.counts).forEach(([k, v]) => { const el = App.$('[data-k="' + k + '"]'); if (el) el.textContent = v; });
+    App.$('[data-k="pending_bills"]').textContent = d.pending_bills;
+    App.$('[data-k="pending_amount"]').textContent = App.money(d.pending_amount);
+    const n = d.notifications;
+    let html = '<li><span>Exceeded</span><span class="count ' + (n.exceeded ? "hot" : "") + '">' + n.exceeded + "</span></li>" +
+               '<li><span>Today</span><span class="count ' + (n.today ? "hot" : "") + '">' + n.today + "</span></li>" +
+               "<li><span>Tomorrow</span><span class=\"count\">" + n.tomorrow + "</span></li>";
+    n.upcoming.forEach((u) => { html += "<li><span>" + App.esc(u.label) + ' <span class="muted small">' + App.date(u.date) + '</span></span><span class="count">' + u.count + "</span></li>"; });
+    html += "<li><strong>Total Works</strong><span class=\"count\">" + n.total + "</span></li>";
+    App.$("#notices").innerHTML = html;
+    App.renderTable(App.$("#due"), {
+      rows: d.due_soon, empty: "Nothing due today or overdue.",
+      columns: [
+        { key: "id", label: "Order No" },
+        { key: "customer_name", label: "Customer" },
+        { key: "job_title", label: "Job Title" },
+        { label: "Delivery", render: (r) => App.date(r.delivery_date) },
+        { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
+      ],
+      onRowClick: (r) => { window.location = "/orders/monitor/?view=in_production&focus=" + r.id; },
+    });
+  } catch (err) { App.fail(err); }
+})();
+</script>
+{% endblock %}

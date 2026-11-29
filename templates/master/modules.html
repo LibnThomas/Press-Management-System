@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Modules{% endblock %}
+{% block page_title %}Modules{% endblock %}
+{% block head %}
+<style>
+  .mod-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1rem; }
+  .mod-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .55rem 0; border-bottom: 1px solid var(--border); }
+  .mod-row:last-child { border-bottom: 0; }
+  .mod-row .state { font-size: .78rem; font-weight: 600; color: var(--muted); }
+  .mod-row.off .name { color: var(--muted); text-decoration: line-through; }
+  .mod-row .gap { display: flex; align-items: center; gap: .6rem; }
+  .switch { position: relative; display: inline-block; width: 44px; height: 24px; flex: 0 0 auto; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .switch .slider { position: absolute; inset: 0; border-radius: 99px; background: #cfd3e0; transition: background .2s; pointer-events: none; }
+  .switch .slider::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+  .switch input:checked + .slider { background: var(--primary); }
+  .switch input:checked + .slider::before { transform: translateX(20px); }
+  .switch input:focus-visible + .slider { box-shadow: 0 0 0 3px rgba(142, 36, 170, .3); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Modules</h1>
+    <div class="muted">Turn parts of the system on or off. A module that is off disappears from the menu and dashboard for every other login (Admin included), and its pages and data can't be opened. Only this master login can see this page.</div></div>
+</div>
+<div class="mod-groups" id="groups"><div class="card muted">Loading…</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const box = App.$("#groups");
+  function draw(mods) {
+    const groups = [];
+    mods.forEach((m) => { let g = groups.find((x) => x.name === m.group); if (!g) groups.push(g = { name: m.group, mods: [] }); g.mods.push(m); });
+    box.innerHTML = groups.map((g) => '<div class="card"><div class="card-title">' + App.esc(g.name) + "</div>" +
+      g.mods.map((m) => '<div class="mod-row' + (m.enabled ? "" : " off") + '"><span class="name">' + App.esc(m.label) + "</span>" +
+        '<span class="gap"><span class="state">' + (m.enabled ? "On" : "Off") + '</span><label class="switch"><input type="checkbox" role="switch" aria-label="' +
+        App.esc(m.label) + '" data-key="' + App.esc(m.key) + '"' + (m.enabled ? " checked" : "") + '><span class="slider"></span></label></span></div>').join("") +
+      "</div>").join("");
+  }
+  box.addEventListener("change", async (e) => {
+    const input = e.target.closest("input[data-key]");
+    if (!input) return;
+    input.disabled = true;
+    try {
+      const r = await App.api("/api/master/modules/", { method: "POST", data: { key: input.dataset.key, enabled: input.checked } });
+      draw(r.modules);
+      App.ok(r.detail);
+    } catch (err) {
+      input.checked = !input.checked; input.disabled = false;
+      App.fail(err);
+    }
+  });
+  App.api("/api/master/modules/").then(draw).catch(App.fail);
+})();
+</script>
+{% endblock %}

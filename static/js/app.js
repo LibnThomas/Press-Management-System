@@ -1,0 +1,415 @@
+/* Press Management - shared front-end helpers (no build step, no dependencies). */
+(function () {
+  "use strict";
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  function getCookie(name) {
+    const m = document.cookie.match("(^|;)\\s*" + name + "\\s*=\\s*([^;]+)");
+    return m ? decodeURIComponent(m.pop()) : "";
+  }
+
+  /** Call the REST API. Throws Error(detail) on failure. */
+  async function api(url, options) {
+    options = options || {};
+    const method = (options.method || "GET").toUpperCase();
+    const headers = { "Accept": "application/json" };
+    let body;
+    if (options.form) {
+      body = options.form; // FormData
+    } else if (options.data !== undefined) {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(options.data);
+    }
+    if (method !== "GET") headers["X-CSRFToken"] = getCookie("csrftoken");
+    let res;
+    try {
+      res = await fetch(url, { method, headers, body, credentials: "same-origin" });
+    } catch (e) {
+      throw new Error("Cannot reach the server. Please check your connection.");
+    }
+    if (res.status === 403 && method === "GET" && !url.includes("/auth/")) {
+      // session expired
+      const text = await res.text();
+      if (text.includes("credentials were not provided")) { window.location = "/login/"; }
+      throw new Error(safeDetail(text) || "You do not have permission to do this.");
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (!res.ok) {
+      const msg = (data && (data.detail || data.message)) || res.statusText || "Request failed.";
+      const err = new Error(msg);
+      err.data = data; err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+  function safeDetail(text) { try { return JSON.parse(text).detail; } catch (e) { return ""; } }
+
+  /* ----------------------------------------------------------- toast */
+  function toast(message, type) {
+    let box = $(".toasts");
+    if (!box) { box = document.createElement("div"); box.className = "toasts"; document.body.appendChild(box); }
+    const t = document.createElement("div");
+    t.className = "toast " + (type || "success");
+    t.textContent = message;
+    box.appendChild(t);
+    setTimeout(() => { t.style.opacity = "0"; t.style.transition = "opacity .3s"; }, 3800);
+    setTimeout(() => t.remove(), 4200);
+  }
+  const ok = (m) => toast(m, "success");
+  const fail = (e) => toast(e && e.message ? e.message : String(e), "error");
+
+  /* ----------------------------------------------------------- modals */
+  function modal(html, opts) {
+    opts = opts || {};
+    const back = document.createElement("div");
+    back.className = "modal-backdrop";
+    back.innerHTML = '<div class="modal ' + (opts.wide ? "wide" : "") + '" role="dialog" aria-modal="true">' + html + "</div>";
+    document.body.appendChild(back);
+    const close = () => back.remove();
+    back.addEventListener("click", (e) => { if (e.target === back && !opts.sticky) close(); });
+    document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
+    return { el: back, close };
+  }
+
+  /** Pop-up confirmation. Resolves true / false. */
+  function confirmBox(message, options) {
+    options = options || {};
+    return new Promise((resolve) => {
+      const m = modal(
+        "<h3>" + esc(options.title || "Please confirm") + "</h3><p>" + esc(message) + "</p>" +
+        '<div class="form-actions"><button class="btn secondary" data-no>' + esc(options.cancelText || "Cancel") +
+        '</button><button class="btn ' + (options.danger ? "danger" : "") + '" data-yes>' + esc(options.okText || "OK") + "</button></div>");
+      $("[data-yes]", m.el).focus();
+      $("[data-yes]", m.el).onclick = () => { m.close(); resolve(true); };
+      $("[data-no]", m.el).onclick = () => { m.close(); resolve(false); };
+      m.el.addEventListener("click", (e) => { if (e.target === m.el) resolve(false); });
+    });
+  }
+
+  function alertBox(message, title) {
+    return new Promise((resolve) => {
+      const m = modal("<h3>" + esc(title || "Message") + "</h3><p>" + esc(message) + '</p><div class="form-actions"><button class="btn" data-yes>OK</button></div>');
+      $("[data-yes]", m.el).focus();
+      $("[data-yes]", m.el).onclick = () => { m.close(); resolve(); };
+    });
+  }
+
+  /* --------------------------------------------------------- formatting */
+  function esc(v) {
+    return String(v === null || v === undefined ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function num(v) { const n = parseFloat(String(v === undefined || v === null ? "" : v).replace(/,/g, "")); return isNaN(n) ? 0 : n; }
+  function money(v) {
+    return num(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function round2(v) { return Math.round(num(v) * 100) / 100; }
+  function date(v) {
+    if (!v) return "";
+    const s = String(v).slice(0, 10).split("-");
+    return s.length === 3 ? s[2] + "-" + s[1] + "-" + s[0] : v;
+  }
+  function dateTime(v) {
+    if (!v) return "";
+    const d = new Date(v);
+    return isNaN(d) ? v : d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  }
+  function today() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+  function badge(status, label) {
+    return '<span class="badge ' + esc(status) + '">' + esc(label || status) + "</span>";
+  }
+  function debounce(fn, ms) { let t; return function () { clearTimeout(t); const a = arguments; t = setTimeout(() => fn.apply(this, a), ms || 250); }; }
+  function params() { return new URLSearchParams(window.location.search); }
+  function pathId() { const m = window.location.pathname.match(/\/(\d+)\/?$/); return m ? m[1] : null; }
+
+  /* ------------------------------------------------------------- tables */
+  /**
+   * renderTable(el, {columns: [{key, label, render(row), num, cls}], rows, empty, onRowClick(row, tr), rowClass(row)})
+   */
+  function renderTable(el, cfg) {
+    const cols = cfg.columns;
+    let html = '<div class="table-wrap' + (cfg.scroll ? " scroll-y" : "") + '"><table class="data"><thead><tr>';
+    cols.forEach((c) => { html += '<th class="' + (c.num ? "num " : "") + (c.cls || "") + '">' + esc(c.label) + "</th>"; });
+    html += "</tr></thead><tbody>";
+    if (!cfg.rows || !cfg.rows.length) {
+      html += '<tr class="empty"><td colspan="' + cols.length + '">' + esc(cfg.empty || "No records found.") + "</td></tr>";
+    } else {
+      cfg.rows.forEach((row, i) => {
+        const extra = cfg.rowClass ? cfg.rowClass(row) : "";
+        html += '<tr data-i="' + i + '" class="' + (cfg.onRowClick ? "clickable " : "") + extra + '">';
+        cols.forEach((c) => {
+          const val = c.render ? c.render(row) : esc(row[c.key]);
+          html += '<td class="' + (c.num ? "num " : "") + (c.cls || "") + '">' + (val === undefined ? "" : val) + "</td>";
+        });
+        html += "</tr>";
+      });
+    }
+    html += "</tbody></table></div>";
+    el.innerHTML = html;
+    if (cfg.onRowClick) {
+      $$("tbody tr[data-i]", el).forEach((tr) => {
+        tr.addEventListener("click", (e) => {
+          if (e.target.closest("button, a, input, select")) return;
+          $$("tr.selected", el).forEach((x) => x.classList.remove("selected"));
+          tr.classList.add("selected");
+          cfg.onRowClick(cfg.rows[+tr.dataset.i], tr);
+        });
+      });
+    }
+    $$("[data-action]", el).forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const tr = btn.closest("tr[data-i]");
+        if (cfg.onAction) cfg.onAction(btn.dataset.action, cfg.rows[+tr.dataset.i], btn);
+      });
+    });
+  }
+
+  /* -------------------------------------------------------------- forms */
+  function readForm(form) {
+    const data = {};
+    $$("[name]", form).forEach((el) => {
+      if (el.type === "checkbox") {
+        if (el.dataset.list) {
+          data[el.name] = data[el.name] || [];
+          if (el.checked) data[el.name].push(el.value);
+        } else data[el.name] = el.checked;
+      } else if (el.type === "radio") {
+        if (el.checked) data[el.name] = el.value;
+      } else {
+        data[el.name] = el.value.trim ? el.value.trim() : el.value;
+      }
+    });
+    return data;
+  }
+  function fillForm(form, data) {
+    $$("[name]", form).forEach((el) => {
+      if (!(el.name in data)) return;
+      const v = data[el.name];
+      if (el.type === "checkbox") {
+        el.checked = el.dataset.list ? (Array.isArray(v) && v.includes(el.value)) : !!v;
+      } else if (el.type === "radio") {
+        el.checked = String(v) === el.value;
+      } else {
+        el.value = v === null || v === undefined ? "" : v;
+      }
+    });
+  }
+  function clearForm(form) {
+    $$("[name]", form).forEach((el) => {
+      if (el.type === "checkbox" || el.type === "radio") el.checked = false;
+      else if (!el.dataset.keep) el.value = el.dataset.default || "";
+    });
+  }
+  /** Fill a <datalist> or <select> with values (strings or {value,label}). */
+  function setOptions(el, values, placeholder) {
+    if (typeof el === "string") el = $(el);
+    if (!el) return;
+    let html = placeholder !== undefined ? '<option value="">' + esc(placeholder) + "</option>" : "";
+    (values || []).forEach((v) => {
+      const value = typeof v === "object" ? v.value : v;
+      const label = typeof v === "object" ? v.label : v;
+      html += '<option value="' + esc(value) + '">' + (el.tagName === "DATALIST" ? "" : esc(label)) + "</option>";
+    });
+    el.innerHTML = html;
+  }
+  function busy(btn, on) {
+    if (!btn) return;
+    if (on) { btn.dataset.text = btn.innerHTML; btn.disabled = true; btn.innerHTML = "Please wait…"; }
+    else { btn.disabled = false; if (btn.dataset.text) btn.innerHTML = btn.dataset.text; }
+  }
+
+  /* ------------------------------------------------------------- tabs */
+  function tabs(root) {
+    $$(".tabs", root).forEach((bar) => {
+      const buttons = $$("button[data-tab]", bar);
+      buttons.forEach((b) => b.addEventListener("click", () => {
+        buttons.forEach((x) => x.classList.toggle("active", x === b));
+        const scope = bar.parentElement;
+        $$(":scope > .tab-panel", scope).forEach((p) => p.classList.toggle("active", p.id === b.dataset.tab));
+      }));
+    });
+  }
+
+  /* ------------------------------------------------ eye button on passwords */
+  const EYE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  /** Add a show / hide button to every password box inside root. */
+  function passwordEyes(root) {
+    $$('input[type="password"]', root || document).forEach((input) => {
+      if (input.dataset.eye) return;
+      input.dataset.eye = "1";
+      const wrap = document.createElement("span");
+      wrap.className = "pw-wrap";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "pw-eye"; btn.innerHTML = EYE;
+      btn.setAttribute("aria-label", "Show password"); btn.title = "Show password";
+      btn.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        btn.innerHTML = show ? EYE_OFF : EYE;
+        const label = show ? "Hide password" : "Show password";
+        btn.setAttribute("aria-label", label); btn.title = label;
+        input.focus();
+      });
+      wrap.appendChild(btn);
+    });
+  }
+
+  /* ---------------------------------------------- account menu (top right) */
+  function userMenu() {
+    const btn = $("[data-user-menu]"), menu = $("#user-dropdown");
+    if (!btn || !menu) return;
+    const close = () => { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = menu.hidden;
+      menu.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+      if (open) { const first = $("a", menu); if (first) first.focus(); }
+    });
+    document.addEventListener("click", (e) => { if (!menu.hidden && !menu.contains(e.target)) close(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menu.hidden) { close(); btn.focus(); } });
+  }
+
+  /* ------------------------------------ modules turned off by the master */
+  // Links that lead to a turned-off module are hidden (everyone) or marked "Off" (master).
+  // The server blocks those pages and their data anyway; this only tidies the screen.
+  function matchRule(rule, url) {
+    const path = url.pathname, q = url.searchParams;
+    if (rule.regex) { if (!new RegExp(rule.regex).test(path)) return false; }
+    else if (rule.exact) { if (path !== rule.path) return false; }
+    else if (!path.startsWith(rule.path)) return false;
+    if ((rule.present || []).some((p) => !q.has(p))) return false;
+    if ((rule.absent || []).some((p) => q.has(p))) return false;
+    if (Object.entries(rule.equals || {}).some(([k, v]) => q.get(k) !== v)) return false;
+    if (Object.entries(rule.differs || {}).some(([k, v]) => q.get(k) === v)) return false;
+    return true;
+  }
+  let modulesOff = null;
+  function readModulesOff() {
+    if (modulesOff !== null) return modulesOff;
+    const el = document.getElementById("modules-off");
+    try { modulesOff = el ? JSON.parse(el.textContent) : { modules: [] }; } catch (e) { modulesOff = { modules: [] }; }
+    return modulesOff;
+  }
+  function applyModulesOff(root) {
+    const cfg = readModulesOff();
+    if (!cfg.modules || !cfg.modules.length) return;
+    const links = root.matches && root.matches("a[href]") ? [root] : $$("a[href]", root);
+    links.forEach((a) => {
+      const href = a.getAttribute("href");
+      if (!href || href.charAt(0) === "#" || href.indexOf("javascript:") === 0) return;
+      let url;
+      try { url = new URL(href, window.location.origin); } catch (e) { return; }
+      if (url.origin !== window.location.origin) return;
+      if (!cfg.modules.some((m) => m.rules.some((r) => matchRule(r, url)))) return;
+      if (cfg.hide) { const li = a.closest("li"); (li || a).classList.add("module-hidden"); }
+      else a.classList.add("module-off");
+    });
+    if (cfg.hide) {
+      const gone = (a) => !!a.closest(".module-hidden");
+      $$(".nav-group, .tile").forEach((box) => {
+        const all = $$("a[href]", box);
+        if (all.length && all.every(gone)) box.classList.add("module-hidden");
+      });
+    }
+  }
+  function watchModulesOff() {
+    const cfg = readModulesOff();
+    if (!cfg.modules || !cfg.modules.length || !window.MutationObserver) return;
+    new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => {
+      if (n.nodeType === 1) applyModulesOff(n);
+    }))).observe(document.body, { childList: true, subtree: true });
+  }
+
+  /* ------------------------------------------ side menu stays where it was */
+  // Each menu click loads a new page, which used to reset the menu to the top.
+  // The menu's scroll position is remembered for this browser tab and put back on the next page.
+  const NAV_KEY = "press-nav-scroll";
+  function keepNavPlace(active) {
+    const nav = $(".sidebar .nav");
+    if (!nav) return;
+    let saved = null;
+    try { saved = sessionStorage.getItem(NAV_KEY); } catch (e) { /* storage not available */ }
+    const place = () => {
+      if (saved !== null) nav.scrollTop = parseInt(saved, 10) || 0;
+      // make sure the highlighted option is visible without moving the menu more than needed
+      if (active) {
+        const a = active.getBoundingClientRect(), n = nav.getBoundingClientRect();
+        if (a.top < n.top) nav.scrollTop -= (n.top - a.top) + 8;
+        else if (a.bottom > n.bottom) nav.scrollTop += (a.bottom - n.bottom) + 8;
+      }
+    };
+    place();
+    // some pages finish their layout a moment later; put the menu back once more unless you scrolled it yourself
+    let moved = false;
+    ["wheel", "touchmove", "keydown", "mousedown"].forEach((ev) => nav.addEventListener(ev, () => { moved = true; }, { passive: true }));
+    const again = () => { if (!moved) place(); };
+    if (document.readyState === "complete") setTimeout(again, 0); else window.addEventListener("load", again);
+    setTimeout(again, 300);
+    const save = () => { try { sessionStorage.setItem(NAV_KEY, String(Math.round(nav.scrollTop))); } catch (e) { /* ignore */ } };
+    nav.addEventListener("scroll", debounce(save, 80));
+    nav.addEventListener("click", (e) => { if (e.target.closest("a")) save(); });
+    window.addEventListener("pagehide", save);
+  }
+
+  /* --------------------------------------------------------- page chrome */
+  document.addEventListener("DOMContentLoaded", () => {
+    const toggle = $(".menu-toggle");
+    if (toggle) {
+      // small screens: slide the menu in and out; large screens: hide it for a full-screen view (remembered)
+      const wide = () => window.matchMedia("(min-width: 961px)").matches;
+      const label = () => {
+        const hidden = document.body.classList.contains("nav-collapsed");
+        const text = wide() ? (hidden ? "Show menu" : "Hide menu (full screen)") : "Menu";
+        toggle.title = text; toggle.setAttribute("aria-label", text);
+        toggle.setAttribute("aria-expanded", String(wide() ? !hidden : document.body.classList.contains("nav-open")));
+      };
+      toggle.addEventListener("click", () => {
+        if (wide()) {
+          const hidden = document.body.classList.toggle("nav-collapsed");
+          try { localStorage.setItem("press-nav-collapsed", hidden ? "1" : "0"); } catch (e) { /* ignore */ }
+        } else document.body.classList.toggle("nav-open");
+        label();
+      });
+      window.addEventListener("resize", label);
+      label();
+    }
+    const back = $(".backdrop");
+    if (back) back.addEventListener("click", () => document.body.classList.remove("nav-open"));
+    const here = window.location.pathname + window.location.search;
+    let best = null;
+    $$(".nav a").forEach((a) => {
+      const href = a.getAttribute("href");
+      if (href === here || (href !== "/" && here.startsWith(href) && (!best || href.length > best.getAttribute("href").length))) best = a;
+      if (href === here) best = a;
+    });
+    if (best) best.classList.add("active");
+    applyModulesOff(document);
+    watchModulesOff();
+    passwordEyes(document);
+    userMenu();
+    keepNavPlace(best);
+    $$("[data-logout]").forEach((el) => el.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try { await api("/api/auth/logout/", { method: "POST" }); } catch (err) { /* ignore */ }
+      window.location = "/login/";
+    }));
+    tabs(document);
+  });
+
+  window.App = {
+    $, $$, api, toast, ok, fail, modal, confirmBox, alertBox, esc, num, money, round2, date, dateTime, today,
+    badge, debounce, params, pathId, renderTable, readForm, fillForm, clearForm, setOptions, busy, tabs,
+    passwordEyes,
+  };
+})();

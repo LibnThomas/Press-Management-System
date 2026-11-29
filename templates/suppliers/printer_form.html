@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Printing Provider{% endblock %}
+{% block page_title %}Printing Provider{% endblock %}
+{% block content %}
+<div class="page-head"><h1 id="heading">New Printing Provider</h1><div class="actions"><a class="btn secondary" href="/suppliers/printers/">All Printing Providers</a></div></div>
+<form id="form" autocomplete="off">
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="card-title">Printer Details</div>
+      <div class="grid grid-2">
+        <div class="field"><label>ID</label><input name="id" readonly></div>
+        <div class="field"><label>Name *</label><input name="name"></div>
+        <div class="field"><label>Place</label><input name="place"></div>
+        <div class="field"><label>Phone</label><input name="phone"></div>
+        <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
+        <div class="field"><label>Contact 1 Name</label><input name="contact1_name"></div>
+        <div class="field"><label>Contact 1 Phone</label><input name="contact1_phone"></div>
+        <div class="field"><label>Contact 2 Name</label><input name="contact2_name"></div>
+        <div class="field"><label>Contact 2 Phone</label><input name="contact2_phone"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title">Machine Details</div>
+      <div class="grid grid-2">
+        <div class="field"><label>Firm</label><input name="firm" list="dl-firm"></div>
+        <div class="field"><label>Machine</label><input name="machine" list="dl-machine"></div>
+        <div class="field"><label>Max Size</label><input name="max_size"></div>
+        <div class="field"><label>Min Size</label><input name="min_size"></div>
+      </div>
+      <div class="card-title mt-2">Printing Rate</div>
+      <table class="calc-table">
+        <thead><tr><th>Copies</th><th>Single Demy</th><th>Double Demy</th></tr></thead>
+        <tbody>
+          {% for slab in "12345" %}
+          <tr><td>{% cycle "0001-1000" "1001-5000" "5001-10000" "10001-20000" "20000 +" %}</td>
+            <td><input name="rate{{ slab }}_single"></td><td><input name="rate{{ slab }}_double"></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <div class="field mt-1"><label>Note</label><textarea name="note" rows="2"></textarea></div>
+    </div>
+  </div>
+  {% include "suppliers/_form_actions.html" %}
+</form>
+<datalist id="dl-firm"></datalist><datalist id="dl-machine"></datalist>
+{% endblock %}
+{% block scripts %}
+<script>
+App.api("/api/suppliers/printers/lookups/").then((l) => { App.setOptions("#dl-firm", l.firm); App.setOptions("#dl-machine", l.machine); });
+</script>
+{% include "suppliers/_crud.html" with api="/api/suppliers/printers/" list="/suppliers/printers/" %}
+{% endblock %}

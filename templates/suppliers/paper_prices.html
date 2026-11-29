@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Paper Selling Price{% endblock %}
+{% block page_title %}Paper Cost Entry{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Paper Selling Price</h1><div class="muted">Price per sheet used by the Print Estimate calculator.</div></div></div>
+<div class="grid" style="grid-template-columns: minmax(280px,1fr) minmax(0,2fr)">
+  <form class="card" id="form" autocomplete="off">
+    <div class="card-title">Selling Price</div>
+    <div class="field mb-1"><label>Paper</label><input name="paper" list="dl-papers" required></div>
+    <div class="field"><label>Price</label><input name="rate" type="number" step="0.01" min="0" required></div>
+    <div class="form-actions"><button class="btn" type="submit">Submit</button></div>
+  </form>
+  <div class="card">
+    <div class="card-title">Price list</div>
+    <div id="table"></div>
+  </div>
+</div>
+<datalist id="dl-papers"></datalist>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const form = App.$("#form");
+  let rows = [];
+  async function load() {
+    rows = await App.api("/api/suppliers/paper-prices/");
+    App.renderTable(App.$("#table"), {
+      rows, empty: "No paper prices yet.",
+      columns: [{ key: "paper", label: "Paper" }, { label: "Rate", num: true, render: (r) => App.money(r.rate) },
+        { label: "", render: () => '<div class="row-actions"><button class="btn sm danger" data-action="del">Delete</button></div>' }],
+      onRowClick: (r) => App.fillForm(form, { paper: r.paper, rate: r.rate }),
+      onAction: async (a, r) => {
+        if (!(await App.confirmBox("Do you want to delete " + r.paper + " from the list?", { danger: true, okText: "Delete" }))) return;
+        try { const res = await App.api("/api/suppliers/paper-prices/" + r.id + "/", { method: "DELETE" }); App.ok(res.detail); load(); } catch (err) { App.fail(err); }
+      },
+    });
+  }
+  form.elements["paper"].addEventListener("change", () => {
+    const r = rows.find((x) => x.paper.toLowerCase() === form.elements["paper"].value.toLowerCase());
+    if (r) form.elements["rate"].value = r.rate;
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { await App.api("/api/suppliers/paper-prices/", { method: "POST", data: App.readForm(form) }); App.ok("Price saved."); form.reset(); load(); }
+    catch (err) { App.fail(err); }
+  });
+  App.api("/api/suppliers/paper/catalog/").then((c) => App.setOptions("#dl-papers", c.papers));
+  load().catch(App.fail);
+})();
+</script>
+{% endblock %}
