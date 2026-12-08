@@ -21,10 +21,12 @@
     try {
       const q = "?family=" + encodeURIComponent(App.$("#family").value) + "&colour=" + encodeURIComponent(App.$("#colour").value) + "&search=" + encodeURIComponent(App.$("#search").value);
       const rows = await App.api("/api/suppliers/ink/" + q);
+      const del = App.rowDelete({ what: "ink supplier", name: (r) => r.name, id: (r) => r.id,
+        url: (r) => "/api/suppliers/ink/" + r.id + "/", done: load });
       App.renderTable(App.$("#table"), {
-        rows, empty: "No ink suppliers found.",
+        rows, empty: "No ink suppliers found.", onAction: del.onAction,
         columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "family", label: "Family" },
-          { key: "colour", label: "Colour" }, { key: "unit", label: "Unit" }, { label: "Cost", num: true, render: (r) => App.money(r.avg_cost) }, { key: "note", label: "Note" }],
+          { key: "colour", label: "Colour" }, { key: "unit", label: "Unit" }, { label: "Cost", num: true, render: (r) => App.money(r.avg_cost) }, { key: "note", label: "Note" }, del.column],
         onRowClick: (r) => { window.location = "/suppliers/ink/" + r.id + "/"; },
       });
     } catch (err) { App.fail(err); }

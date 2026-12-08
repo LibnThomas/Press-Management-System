@@ -1,6 +1,9 @@
 from .api_utils import OFFICE_ROLES, ROLE_ADMIN, user_role
-from .models import CompanyProfile
+from .models import CompanyProfile, SystemConfig
 from .modules import disabled_keys, is_master, page_rules
+from .subscription import browser_rules, request_state
+from .themes import CUSTOM, custom_css
+from .themes import clean as clean_theme
 
 
 def app_context(request):
@@ -8,8 +11,28 @@ def app_context(request):
     employee = getattr(request.user, "employee", None) if getattr(request, "user", None) and request.user.is_authenticated else None
     user = getattr(request, "user", None)
     master = is_master(user)
-    off = disabled_keys(request) if user is not None and user.is_authenticated else set()
+    logged_in = user is not None and user.is_authenticated
+    off = disabled_keys(request) if logged_in else set()
+    subscription = None
+    if logged_in and request.path != "/healthz":
+        subscription = dict(request_state(request))
+        subscription.update(browser_rules())
+        # with the Subscription module turned off, only the master login can renew
+        hidden = "subscription" in off and not master
+        subscription["can_renew"] = role == ROLE_ADMIN and not hidden
+        subscription["contact"] = ("Please contact your system provider to renew the subscription."
+                                   if role == ROLE_ADMIN else "Please ask your administrator to renew the subscription.")
+        subscription["is_master"] = master
+        subscription["user"] = user.username
+        subscription["install_id"] = SystemConfig.get().install_id
+    config = SystemConfig.get() if request.path != "/healthz" else None
+    theme = clean_theme(config.theme) if config else "purple"
     return {
+        "theme": theme,
+        # the master's own colours: CSS made only from checked #rrggbb values
+        "theme_css": custom_css({"sidebar": config.custom_sidebar, "primary": config.custom_primary,
+                                 "accent": config.custom_accent}) if theme == CUSTOM else "",
+        "subscription": subscription,
         "is_master": master,
         # links to turned-off modules: hidden for everyone, shown marked "Off" for the master
         "modules_off": {"hide": not master, "modules": page_rules(off)},

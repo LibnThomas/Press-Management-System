@@ -1,0 +1,263 @@
+{% extends "base.html" %}
+{% block title %}Subscription{% endblock %}
+{% block page_title %}Subscription{% endblock %}
+{% block head %}
+<style>
+  .sub-layout { display: grid; grid-template-columns: minmax(0, 5fr) minmax(320px, 4fr); gap: 1rem; align-items: start; }
+  .sub-layout.single { grid-template-columns: minmax(0, 860px); }
+  @media (max-width: 1100px) { .sub-layout { grid-template-columns: minmax(0, 1fr); } }
+  .sub-status { display: flex; gap: 1rem; align-items: center; }
+  .sub-status .ring { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; }
+  .sub-status .ring.active, .sub-status .ring.none { background: var(--success-50); color: var(--success); }
+  .sub-status .ring.grace { background: var(--warning-50); color: var(--warning); }
+  .sub-status .ring.locked { background: var(--danger-50); color: var(--danger); }
+  .sub-status h2 { margin: 0 0 .15rem; }
+  .chip { display: inline-block; padding: .12rem .6rem; border-radius: 99px; font-size: .78rem; font-weight: 700; }
+  .chip.active, .chip.none { background: var(--success-50); color: var(--success); }
+  .chip.grace { background: var(--warning-50); color: var(--warning); }
+  .chip.locked { background: var(--danger-50); color: var(--danger); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; margin-top: 1rem; }
+  .fact { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .6rem .8rem; background: #fafbfd; }
+  .fact .k { font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .fact .v { font-size: 1.1rem; font-weight: 700; margin-top: .1rem; }
+  .renew-row { display: flex; gap: .6rem; align-items: flex-end; flex-wrap: wrap; }
+  .renew-row .field { flex: 1; min-width: 240px; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .04em; }
+  .install-id { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .6rem .8rem; margin-bottom: .9rem;
+    background: var(--primary-50); border-radius: var(--radius-sm); font-size: .9rem; }
+  .install-id strong.mono { font-size: 1.05rem; color: var(--primary-700); }
+  .install-id .btn { padding: .25rem .7rem; font-size: .8rem; }
+  .result { margin-top: .6rem; font-size: .9rem; }
+  .result.ok { color: var(--success); }
+  .result.bad { color: var(--danger); }
+  .note-warn { padding: .6rem .8rem; border-radius: var(--radius-sm); background: var(--warning-50); color: #7a4a00; font-size: .88rem; margin-bottom: .8rem; }
+  .master-card { border-left: 4px solid var(--primary); }
+  .inline-check { display: flex; align-items: center; gap: .45rem; font-size: .88rem; margin-top: .2rem; }
+  .inline-check input { width: auto; }
+  .date-words { font-size: .8rem; color: var(--muted); min-height: 1.1em; }
+  .date-words.ok { color: var(--success); font-weight: 600; }
+  .made-code { margin-top: 1rem; border: 1px dashed var(--primary); border-radius: var(--radius-sm); padding: .8rem; background: #fcfbfe; }
+  .made-code .code { font-size: 1.15rem; font-weight: 700; word-break: break-all; color: var(--primary-700); margin: .25rem 0 .5rem; }
+  .made-code .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  td.src { white-space: nowrap; }
+  td.det { word-break: break-word; font-size: .8rem; color: var(--muted); max-width: 260px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Subscription</h1>
+    <div class="muted">Expiry date of this system. After it passes there are {{ subscription.grace_days }} days of daily warnings; then everything except reports, lists, printing and this page is locked until it is renewed.</div></div>
+</div>
+<div class="sub-layout{% if not is_master %} single{% endif %}">
+  <div class="grid">
+    <div class="card">
+      <div class="sub-status">
+        <div class="ring" id="ring"><svg width="30" height="30"><use href="#i-shield"/></svg></div>
+        <div><h2 id="status-title">Loading…</h2><div class="muted" id="status-text"></div></div>
+      </div>
+      <div class="facts" id="facts"></div>
+    </div>
+
+    <form class="card" id="renew-form" novalidate>
+      <div class="card-title">Renew with a renewal code <span class="sub">paste the code you received and press Apply</span></div>
+      <div class="install-id">
+        <span>Installation ID of this system:</span>
+        <strong class="mono" id="install-id">{{ subscription.install_id }}</strong>
+        <button type="button" class="btn secondary" data-copy="#install-id">Copy</button>
+        <span class="muted small">Send this ID when you ask for a renewal code.</span>
+      </div>
+      <div class="note-warn" id="not-ready" hidden></div>
+      <div class="renew-row">
+        <div class="field"><label for="code">Renewal code</label>
+          <input id="code" name="code" class="mono" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXX" autocomplete="off" spellcheck="false"></div>
+        <button class="btn" type="submit" id="renew-btn">Apply code</button>
+      </div>
+      <div class="result" id="renew-result" aria-live="polite"></div>
+    </form>
+
+    {% if is_master %}
+    <form class="card master-card" id="make-form" novalidate>
+      <div class="card-title">Make a renewal code <span class="sub">master login only</span></div>
+      <div class="grid grid-2">
+        <div class="field"><label for="for-id">Client's Installation ID</label>
+          <input id="for-id" class="mono" placeholder="K7QMA-2XF4R" autocomplete="off" spellcheck="false">
+          <span class="hint"><a href="#" id="use-this">Use this system's ID</a></span></div>
+        <div class="field"><label for="new-date">New expiry date</label>
+          <input id="new-date" type="date" min="2000-01-01" max="2179-12-31">
+          <span class="date-words" id="date-words"></span></div>
+      </div>
+      <div class="form-actions"><button class="btn" type="submit" id="make-btn">Make code</button></div>
+      <div class="made-code" id="made" hidden>
+        <div class="muted small" id="made-for"></div>
+        <div class="code mono" id="made-code"></div>
+        <div class="row"><button type="button" class="btn" data-copy="#made-code">Copy code</button>
+          <span class="muted small">The code works once, only on that system.</span></div>
+      </div>
+    </form>
+
+    <form class="card master-card" id="date-form" novalidate>
+      <div class="card-title">Set this system's date by hand <span class="sub">master login only</span></div>
+      <div class="grid grid-2">
+        <div class="field"><label for="expires_on">Expiry date</label><input id="expires_on" name="expires_on" type="date">
+          <label class="inline-check"><input type="checkbox" id="no-expiry"> No expiry date (never locks)</label></div>
+        <div class="field"><label for="note">Note (optional)</label><input id="note" name="note" maxlength="255" placeholder="e.g. Paid for 2027, receipt 1042"></div>
+      </div>
+      <div class="form-actions"><button class="btn" type="submit" id="date-btn">Save date</button></div>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if is_master %}
+  <div class="card">
+    <div class="card-title">History <span class="sub">every change of the expiry date · master login only</span></div>
+    <div id="history"><div class="muted">Loading…</div></div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const TITLES = { active: "Active", none: "Active · no expiry", grace: "Expired · cool-off period", locked: "Expired · system locked" };
+  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+  let installId = "";
+  function fact(k, v) { return '<div class="fact"><div class="k">' + App.esc(k) + '</div><div class="v">' + App.esc(v) + "</div></div>"; }
+
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) {
+      const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); } catch (e2) { /* ignore */ } t.remove();
+    }
+    const old = btn.textContent; btn.textContent = "Copied"; setTimeout(() => { btn.textContent = old; }, 1500);
+  }
+  App.$$("[data-copy]").forEach((b) => b.addEventListener("click", () => copy(App.$(b.dataset.copy).textContent.trim(), b)));
+
+  function draw(r) {
+    const s = r.state;
+    installId = r.install_id;
+    App.$("#install-id").textContent = r.install_id;
+    const nr = App.$("#not-ready");
+    nr.hidden = r.codes_ready;
+    nr.textContent = r.codes_ready ? "" : "Renewal codes are not set up on this system yet: RENEWAL_SECRET is missing in the .env file.";
+    App.$("#ring").className = "ring " + s.status;
+    App.$("#ring use").setAttribute("href", s.status === "locked" ? "#i-lock" : s.status === "grace" ? "#i-alert" : "#i-shield");
+    App.$("#status-title").innerHTML = App.esc(TITLES[s.status]) + ' <span class="chip ' + s.status + '">' +
+      (s.status === "locked" ? "Locked" : s.status === "grace" ? "Warning" : "OK") + "</span>";
+    let text = "", facts = "";
+    if (s.status === "none") {
+      text = "No expiry date is set, so the system never expires.";
+    } else if (s.status === "active") {
+      text = "Everything works. " + (s.days_left === 0 ? "The subscription ends today." : plural(s.days_left, "day") + " left.");
+      facts = fact("Valid till", s.expires_display) + fact("Days left", s.days_left) + fact("Locks on (after cool-off)", s.lock_display);
+    } else if (s.status === "grace") {
+      text = "Everything still works, but people are warned every day. The system locks on " + s.lock_display + ".";
+      facts = fact("Expired on", s.expires_display) + fact("Cool-off days left", s.grace_days_left) + fact("Locks on", s.lock_display);
+    } else {
+      text = "Only reports, lists, printing and this page work until the subscription is renewed.";
+      facts = fact("Expired on", s.expires_display) + fact("Locked since", s.lock_display);
+    }
+    App.$("#status-text").textContent = text;
+    App.$("#facts").innerHTML = facts;
+    App.$("#facts").hidden = !facts;
+
+    const dateInput = App.$("#expires_on");
+    if (dateInput && !dateInput.dataset.touched) {
+      dateInput.value = s.expires_on || "";
+      App.$("#no-expiry").checked = !s.expires_on;
+      dateInput.disabled = !s.expires_on;
+    }
+
+    if (App.$("#history")) App.renderTable(App.$("#history"), {
+      columns: [
+        { label: "When", render: (x) => App.esc(App.dateTime(x.changed_at)) },
+        { label: "How", cls: "src", render: (x) => App.esc(x.source_label) + (x.username ? '<div class="muted small">' + App.esc(x.username) + "</div>" : "") },
+        { label: "Date", render: (x) => (x.old_date ? App.esc(App.date(x.old_date)) + " → " : "") + "<strong>" + (x.new_date ? App.esc(App.date(x.new_date)) : "No expiry") + "</strong>" },
+        { label: "Details", cls: "det", render: (x) => App.esc([x.note, x.code ? "code " + x.code : "", x.url].filter(Boolean).join(" · ")) },
+      ],
+      rows: r.history, empty: "No changes yet.",
+    });
+  }
+
+  function load() { return App.api("/api/subscription/").then(draw).catch(App.fail); }
+
+  // ---- Admin: apply a renewal code
+  App.$("#code").addEventListener("input", () => { const o = App.$("#renew-result"); o.className = "result"; o.textContent = ""; });
+  App.$("#renew-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = App.$("#code").value.trim(), out = App.$("#renew-result"), btn = App.$("#renew-btn");
+    out.className = "result";
+    if (!code) { out.className = "result bad"; out.textContent = "Paste the renewal code first."; App.$("#code").focus(); return; }
+    App.busy(btn, true);
+    try {
+      const r = await App.api("/api/subscription/renew/", { method: "POST", data: { code } });
+      out.className = "result " + (r.renewed ? "ok" : "bad");
+      out.textContent = r.detail;
+      draw(r);
+      if (r.renewed) { App.$("#code").value = ""; setTimeout(() => window.location.reload(), 2200); }
+    } catch (err) {
+      out.className = "result bad"; out.textContent = err.message;
+    } finally { App.busy(btn, false); }
+  });
+
+  // ---- master: make a renewal code
+  const makeForm = App.$("#make-form");
+  if (makeForm) {
+    const dateBox = App.$("#new-date"), words = App.$("#date-words");
+    // the calendar gives YYYY-MM-DD; the chosen date is also written out in words to avoid mix-ups
+    function readDate() {
+      const m = dateBox.value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      return m ? { y: +m[1], mo: +m[2], d: +m[3] } : null;
+    }
+    function showWords() {
+      const v = readDate();
+      words.className = "date-words" + (v ? " ok" : "");
+      words.textContent = v ? "= " + v.d + " " + MONTHS[v.mo - 1] + " " + v.y : "Pick the date from the calendar";
+    }
+    dateBox.addEventListener("input", showWords);
+    dateBox.addEventListener("change", showWords);
+    App.$("#use-this").addEventListener("click", (e) => { e.preventDefault(); App.$("#for-id").value = installId; });
+    makeForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = App.$("#for-id").value.trim();
+      if (!id) { App.fail("Enter the client's Installation ID."); App.$("#for-id").focus(); return; }
+      if (!readDate()) { App.fail("Pick the new expiry date from the calendar."); dateBox.focus(); return; }
+      const btn = App.$("#make-btn");
+      App.busy(btn, true);
+      try {
+        const r = await App.api("/api/subscription/code/", { method: "POST", data: { install_id: id, expires_on: dateBox.value } });
+        App.$("#made").hidden = false;
+        App.$("#made-for").textContent = "For Installation ID " + r.install_id + (r.this_system ? " (this system)" : "") + " · sets the expiry date to " + r.expires_words;
+        App.$("#made-code").textContent = r.code;
+        App.$("#for-id").value = r.install_id;
+      } catch (err) { App.fail(err); } finally { App.busy(btn, false); }
+    });
+  }
+
+  // ---- master: set this system's date by hand
+  const dateForm = App.$("#date-form");
+  if (dateForm) {
+    const dateInput = App.$("#expires_on"), none = App.$("#no-expiry");
+    dateInput.addEventListener("input", () => { dateInput.dataset.touched = "1"; });
+    none.addEventListener("change", () => { dateInput.dataset.touched = "1"; dateInput.disabled = none.checked; if (!none.checked) dateInput.focus(); });
+    dateForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const value = none.checked ? null : dateInput.value;
+      if (!none.checked && !value) { App.fail("Choose the expiry date, or tick “No expiry date”."); dateInput.focus(); return; }
+      const btn = App.$("#date-btn");
+      App.busy(btn, true);
+      try {
+        const r = await App.api("/api/subscription/date/", { method: "PUT", data: { expires_on: value, note: App.$("#note").value.trim() } });
+        App.ok(r.detail);
+        App.$("#note").value = "";
+        delete dateInput.dataset.touched;
+        draw(r);
+        setTimeout(() => window.location.reload(), 1500);
+      } catch (err) { App.fail(err); } finally { App.busy(btn, false); }
+    });
+  }
+  load();
+})();
+</script>
+{% endblock %}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
-{% block page_title %}Settings &amp; Backup{% endblock %}
+{% block page_title %}Settings{% endblock %}
 {% block head %}
 <style>
   .img-row { display: flex; gap: 1rem; align-items: center; padding: .7rem 0; border-bottom: 1px solid var(--border); }
@@ -14,7 +14,7 @@
 </style>
 {% endblock %}
 {% block content %}
-<div class="page-head"><h1>Settings &amp; Backup</h1></div>
+<div class="page-head"><h1>Settings</h1></div>
 <div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(280px,2fr)">
   <form class="card" id="company">
     <div class="card-title">Company Profile <span class="sub">printed on work orders, invoices and estimates</span></div>
@@ -63,17 +63,6 @@
         </div>
       </div>
     </div>
-    <div class="card">
-      <div class="card-title">Backup Data</div>
-      <p class="muted">Download every record (customers, orders, bills, suppliers, employees) as one JSON file.</p>
-      <a class="btn" href="/api/backup/">Download Backup</a>
-    </div>
-    <div class="card">
-      <div class="card-title">Restore Data</div>
-      <p class="muted">Replaces <strong>all</strong> current data with the contents of a backup file.</p>
-      <input type="file" id="file" accept=".json,application/json">
-      <div class="form-actions"><button class="btn danger" id="restore">Restore</button></div>
-    </div>
   </div>
 </div>
 {% endblock %}
@@ -112,14 +101,6 @@
     e.preventDefault();
     try { await App.api("/api/company/", { method: "PUT", data: App.readForm(form) }); App.ok("Company profile saved."); } catch (err) { App.fail(err); }
   });
-  App.$("#restore").onclick = async () => {
-    const f = App.$("#file").files[0];
-    if (!f) { App.fail(new Error("Choose a backup file first.")); return; }
-    if (!(await App.confirmBox("All current data will be replaced by this backup. Continue?", { danger: true, okText: "Restore" }))) return;
-    const fd = new FormData(); fd.append("file", f);
-    try { const r = await App.api("/api/restore/", { method: "POST", form: fd }); await App.alertBox(r.detail + " (" + r.records + " records)"); window.location.reload(); }
-    catch (err) { App.fail(err); }
-  };
 })();
 </script>
 {% endblock %}

@@ -4,7 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -203,6 +203,33 @@ class PressWorkflowTests(TestCase):
         self.assertEqual(r.status_code, 201)
         self.assertEqual(len(self.client.get("/api/suppliers/summary/").json()["paper"]), 1)
 
+    def test_every_supplier_list_row_can_be_deleted(self):
+        self.login("fiona")
+        r = self.client.post("/api/suppliers/paper/", {"supplier": {"name": "Paper House"}, "family": "Maplitho",
+                                                      "paper": "18x23", "gsm": "70"}, format="json")
+        sup, product = r.json()["supplier"]["id"], r.json()["id"]
+        self.client.post("/api/suppliers/paper/", {"supplier_id": sup, "family": "Art", "paper": "20x30"}, format="json")
+        summary = self.client.get("/api/suppliers/summary/").json()
+        self.assertEqual(summary["paper"][0]["products_count"], 2)  # shown in the delete warning
+        # one paper product: the supplier stays
+        self.assertEqual(self.client.delete(f"/api/suppliers/paper/{product}/").status_code, 200)
+        self.assertEqual(len(self.client.get("/api/suppliers/paper/").json()), 1)
+        # the supplier: its other products go with it
+        self.assertEqual(self.client.delete(f"/api/suppliers/paper/suppliers/{sup}/").status_code, 200)
+        self.assertEqual(self.client.get("/api/suppliers/paper/").json(), [])
+        for url, data in (("/api/suppliers/ink/", {"name": "Ink Co"}), ("/api/suppliers/printers/", {"name": "Offset Co"}),
+                          ("/api/suppliers/materials/", {"name": "Glue Co"})):
+            new_id = self.client.post(url, data, format="json").json()["id"]
+            self.assertEqual(self.client.delete(f"{url}{new_id}/").status_code, 200, url)
+            self.assertEqual(self.client.get(url).json(), [], url)
+            self.assertEqual(self.client.delete(f"{url}{new_id}/").status_code, 404, url)
+        price = self.client.post("/api/suppliers/paper-prices/", {"paper": "18x23", "rate": "3"}, format="json").json()["id"]
+        self.assertEqual(self.client.delete(f"/api/suppliers/paper-prices/{price}/").status_code, 200)
+        # production staff can't delete suppliers
+        ink = self.client.post("/api/suppliers/ink/", {"name": "Ink Two"}, format="json").json()["id"]
+        self.login("dina")
+        self.assertEqual(self.client.delete(f"/api/suppliers/ink/{ink}/").status_code, 403)
+
     def test_employee_management(self):
         self.login("boss")
         r = self.client.post("/api/employees/", {"name": "New Guy", "department": "DTP", "username": "newguy",
@@ -215,17 +242,15 @@ class PressWorkflowTests(TestCase):
         self.assertEqual(self.client.post("/api/auth/login/", {"username": "newguy", "password": "secret1"},
                                           format="json").status_code, 200)
 
-    def test_backup_and_restore(self):
+    def test_settings_page_has_no_backup_or_restore(self):
+        # backups live on the master login's Database Backups page only
         self.login("boss")
-        Customer.objects.create(name="Backup Me")
-        backup = self.client.get("/api/backup/")
-        self.assertEqual(backup.status_code, 200)
-        Customer.objects.all().delete()
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        upload = SimpleUploadedFile("b.json", backup.content, content_type="application/json")
-        r = self.client.post("/api/restore/", {"file": upload}, format="multipart")
-        self.assertEqual(r.status_code, 200, r.content)
-        self.assertTrue(Customer.objects.filter(name="Backup Me").exists())
+        page = self.client.get("/settings/")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, "Backup Data")
+        self.assertNotContains(page, "Restore Data")
+        self.assertEqual(self.client.get("/api/backup/").status_code, 404)
+        self.assertEqual(self.client.post("/api/restore/", {}).status_code, 404)
 
     def test_bill_lines_are_edited_in_place(self):
         self.login("boss")
@@ -363,7 +388,14 @@ class CompanyImageAndBackupTests(TestCase):
         self.assertEqual(self.upload("banner", TINY_PNG).status_code, 404)
 
     def test_backup_leaves_out_master_and_restore_keeps_it(self):
-        backup = self.client.get("/api/backup/").content.decode()
+        # the JSON format is what Database Backups falls back to when pg_dump isn't available
+        import tempfile
+        from pathlib import Path
+
+        from core.api import restore_json
+        from core.backups import _json_dump
+        with tempfile.TemporaryDirectory() as folder:
+            backup = _json_dump(Path(folder) / "b.json").read_text()
         self.assertNotIn(self.master.username, json.loads(backup) and [
             o["fields"].get("username") for o in json.loads(backup) if o["model"] == "auth.user"])
         # a backup whose first login has the master's number must not replace the master
@@ -374,9 +406,7 @@ class CompanyImageAndBackupTests(TestCase):
                 o["pk"] = self.master.pk
             if o["model"] == "accounts.employee" and o["fields"]["user"] == old_pk:
                 o["fields"]["user"] = self.master.pk
-        from django.core.files.uploadedfile import SimpleUploadedFile
-        r = self.client.post("/api/restore/", {"file": SimpleUploadedFile("b.json", json.dumps(data).encode())}, format="multipart")
-        self.assertEqual(r.status_code, 200, r.content)
+        restore_json(json.dumps(data))
         from django.contrib.auth import get_user_model
         master = get_user_model().objects.get(pk=self.master.pk)
         self.assertEqual(master.username, self.master.username)
@@ -414,3 +444,286 @@ class ProfileTests(TestCase):
         self.client.logout()
         r = self.client.post("/api/auth/login/", {"username": "dina", "password": "fresh-pass"}, format="json")
         self.assertEqual(r.status_code, 200)
+
+
+@override_settings(RENEWAL_SECRET="test-only-renewal-secret-123456")
+class SubscriptionTests(TestCase):
+    """Expiry date, 15-day cool-off with warnings, then the lock (reports / lists / print stay open)."""
+
+    def setUp(self):
+        from accounts.models import MasterAccount
+        self.master = MasterAccount.objects.select_related("user").get().user
+        self.master.set_password("master-pass-1")
+        self.master.save()
+        self.admin = make_employee("boss", "Admin")
+        self.office = make_employee("fiona", "Front Office")
+        self.client = APIClient()
+
+    def login(self, username, password="pass1234"):
+        self.client.logout()
+        r = self.client.post("/api/auth/login/", {"username": username, "password": password}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def expire(self, days_ago):
+        from core.models import Subscription
+        sub = Subscription.get()
+        sub.expires_on = timezone.localdate() - timedelta(days=days_ago)
+        sub.save()
+
+    def test_phases_and_cool_off_boundaries(self):
+        from datetime import date
+
+        from core.models import Subscription
+        from core.subscription import state
+        sub = Subscription.get()
+        sub.expires_on = date(2026, 12, 31)
+        self.assertEqual(state(date(2026, 12, 31), sub)["status"], "active")
+        self.assertEqual(state(date(2026, 12, 31), sub)["days_left"], 0)
+        first = state(date(2027, 1, 1), sub)
+        self.assertEqual((first["status"], first["grace_days_left"], first["lock_display"]), ("grace", 15, "16-01-2027"))
+        self.assertEqual(state(date(2027, 1, 15), sub)["grace_days_left"], 1)
+        self.assertEqual(state(date(2027, 1, 16), sub)["status"], "locked")
+        sub.expires_on = None
+        self.assertEqual(state(date(2030, 1, 1), sub)["status"], "none")
+
+    def test_dates_typed_for_codes_are_day_month_year(self):
+        from datetime import date
+
+        from core.renewal_codes import clean_install_id, parse_input_date
+        self.assertEqual(parse_input_date("09/12/2029"), date(2029, 12, 9))
+        self.assertEqual(parse_input_date("9-12-2029"), date(2029, 12, 9))
+        self.assertEqual(parse_input_date("2029-12-09"), date(2029, 12, 9))
+        self.assertIsNone(parse_input_date("31/02/2029"))
+        self.assertIsNone(parse_input_date("12/2029"))
+        self.assertEqual(clean_install_id(" k7qma 2xf4r "), "K7QMA-2XF4R")
+        self.assertIsNone(clean_install_id("K7QMA"))
+
+    def test_cool_off_warns_but_blocks_nothing(self):
+        self.expire(3)
+        self.login("fiona")
+        r = self.client.get("/orders/new/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "sub-banner grace")
+        self.assertEqual(self.client.post("/api/customers/", {"name": "A"}, format="json").status_code, 201)
+
+    def test_locked_system_keeps_reports_lists_and_print(self):
+        self.expire(40)
+        self.login("fiona")
+        for url in ("/orders/new/", "/orders/new/?kind=magazine", "/customers/new/", "/calculator/", "/billing/new/",
+                    "/delivery/", "/billing/estimate/", "/suppliers/paper/new/", "/orders/new/?quote=1",
+                    "/production/dtp/", "/billing/payments/"):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 403, url)
+            self.assertContains(r, "This screen is locked", status_code=403)
+        for url in ("/", "/orders/list/", "/orders/monitor/", "/quotes/", "/customers/", "/billing/invoices/",
+                    "/suppliers/paper/", "/reports/", "/about/", "/profile/"):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        self.assertNotEqual(self.client.get("/print/estimate/999/").status_code, 403)  # printing is never locked
+        r = self.client.post("/api/customers/", {"name": "A"}, format="json")
+        self.assertEqual((r.status_code, r.json()["code"]), (403, "subscription_locked"))
+        self.assertEqual(self.client.get("/api/customers/").status_code, 200)
+        # the master login is never locked
+        self.login(self.master.username, "master-pass-1")
+        self.assertEqual(self.client.get("/orders/new/").status_code, 200)
+        self.assertEqual(self.client.post("/api/customers/", {"name": "B"}, format="json").status_code, 201)
+
+    def test_renewal_code_made_by_master_and_used_once_by_admin(self):
+        from core.models import Subscription, SubscriptionLog, SystemConfig
+        self.expire(40)
+        my_id = SystemConfig.get().install_id
+        self.assertRegex(my_id, r"^[0-9A-Z]{5}-[0-9A-Z]{5}$")
+        # only the master login makes codes
+        self.login("boss")
+        self.assertEqual(self.client.post("/api/subscription/code/", {"install_id": my_id, "expires_on": "09/12/2029"},
+                                          format="json").status_code, 403)
+        self.login(self.master.username, "master-pass-1")
+        r = self.client.post("/api/subscription/code/", {"install_id": my_id.lower(), "expires_on": "09/12/2029"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        code = r.json()["code"]
+        self.assertEqual((r.json()["expires_words"], r.json()["this_system"]), ("9 December 2029", True))
+        other = self.client.post("/api/subscription/code/", {"install_id": "AAAAA-BBBBB", "expires_on": "09/12/2029"},
+                                 format="json").json()["code"]
+        # staff can't use codes; the Admin can, once, and only codes made for this system
+        self.login("fiona")
+        self.assertEqual(self.client.post("/api/subscription/renew/", {"code": code}, format="json").status_code, 403)
+        self.login("boss")
+        r = self.client.post("/api/subscription/renew/", {"code": other}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("not valid for this system", r.json()["detail"])
+        tampered = code[:10] + ("A" if code[10] != "A" else "B") + code[11:]
+        self.assertEqual(self.client.post("/api/subscription/renew/", {"code": tampered}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/subscription/renew/", {"code": "hello"}, format="json").status_code, 400)
+        r = self.client.post("/api/subscription/renew/", {"code": " " + code.lower().replace("-", " ") + " "}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()["renewed"])
+        self.assertEqual(str(Subscription.get().expires_on), "2029-12-09")
+        log = SubscriptionLog.objects.first()
+        self.assertEqual((log.source, log.username), ("code", "boss"))
+        self.assertEqual(self.client.get("/orders/new/").status_code, 200)  # unlocked again
+        for again in (code, code[:-1] + chr(ord(code[-1]) ^ 1)):  # same code, last letter's spare bits changed
+            r = self.client.post("/api/subscription/renew/", {"code": again}, format="json")
+            if r.status_code == 400 and "already been used" in r.json()["detail"]:
+                continue
+            self.assertNotEqual(r.status_code, 200, again)
+
+    def test_codes_need_the_shared_secret(self):
+        from django.test import override_settings
+
+        from core.models import SystemConfig
+        self.login(self.master.username, "master-pass-1")
+        my_id = SystemConfig.get().install_id
+        code = self.client.post("/api/subscription/code/", {"install_id": my_id, "expires_on": "09/12/2029"},
+                                format="json").json()["code"]
+        with override_settings(RENEWAL_SECRET="a-different-secret-on-another-system"):
+            r = self.client.post("/api/subscription/renew/", {"code": code}, format="json")
+            self.assertEqual(r.status_code, 400)
+        with override_settings(RENEWAL_SECRET=""):
+            r = self.client.post("/api/subscription/code/", {"install_id": my_id, "expires_on": "09/12/2029"}, format="json")
+            self.assertEqual(r.status_code, 400)
+            self.assertIn("RENEWAL_SECRET", r.json()["detail"])
+
+    def test_history_is_for_the_master_only(self):
+        from core.subscription import set_expiry
+        set_expiry(None, "master", username=self.master.username, note="secret note")
+        self.login("boss")
+        page = self.client.get("/subscription/")
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, 'id="history"')
+        self.assertEqual(self.client.get("/api/subscription/").json()["history"], [])
+        self.login(self.master.username, "master-pass-1")
+        self.assertContains(self.client.get("/subscription/"), 'id="history"')
+        self.assertTrue(any(h["note"] == "secret note" for h in self.client.get("/api/subscription/").json()["history"]))
+
+    def test_master_can_hide_the_subscription_page(self):
+        from core.models import ModuleSetting
+        self.expire(40)
+        ModuleSetting.objects.create(key="subscription", enabled=False)
+        self.login("boss")
+        self.assertEqual(self.client.get("/subscription/").status_code, 403)
+        self.assertEqual(self.client.get("/api/subscription/").status_code, 403)
+        self.assertEqual(self.client.post("/api/subscription/renew/", {"code": "x"}, format="json").status_code, 403)
+        page = self.client.get("/")
+        self.assertEqual(page.context["subscription"]["can_renew"], False)
+        self.assertContains(page, "contact your system provider")
+        self.assertNotContains(page, "data-renew>Renew now")
+        self.login(self.master.username, "master-pass-1")
+        self.assertEqual(self.client.get("/subscription/").status_code, 200)
+        self.assertTrue(self.client.get("/").context["subscription"]["can_renew"])
+
+    def test_only_master_sets_the_date_by_hand(self):
+        from core.models import Subscription
+        self.login("boss")
+        self.assertEqual(self.client.put("/api/subscription/date/", {"expires_on": "2030-01-01"}, format="json").status_code, 403)
+        self.login(self.master.username, "master-pass-1")
+        r = self.client.put("/api/subscription/date/", {"expires_on": "2030-01-01", "note": "paid"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(str(Subscription.get().expires_on), "2030-01-01")
+        r = self.client.put("/api/subscription/date/", {"expires_on": None}, format="json")
+        self.assertIsNone(Subscription.get().expires_on)
+        self.assertEqual(r.json()["state"]["status"], "none")
+
+
+class BackupAndThemeTests(TestCase):
+    def setUp(self):
+        import tempfile
+
+        from accounts.models import MasterAccount
+        from core.models import SystemConfig
+        self.master = MasterAccount.objects.select_related("user").get().user
+        self.master.set_password("master-pass-1")
+        self.master.save()
+        self.admin = make_employee("boss", "Admin")
+        self.client = APIClient()
+        self.folder = tempfile.mkdtemp(prefix="press_bk_test_")
+        config = SystemConfig.get()
+        config.backup_dir = self.folder
+        config.save()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def login(self, username, password="pass1234"):
+        self.client.logout()
+        r = self.client.post("/api/auth/login/", {"username": username, "password": password}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_backups_and_theme_are_master_only(self):
+        self.login("boss")
+        for url in ("/api/master/backups/", "/api/master/theme/", "/api/master/backups/download/?file=x"):
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+        self.assertEqual(self.client.post("/api/master/backups/restore/", {"file": "x", "confirm": True}, format="json").status_code, 403)
+        self.assertEqual(self.client.get("/master/backups/").status_code, 404)
+        self.assertEqual(self.client.get("/master/theme/").status_code, 404)
+
+    def test_monthly_and_yearly_backups_are_made_once(self):
+        from unittest import mock
+
+        from core import backups
+        with mock.patch.object(backups, "find_tools", return_value={"tools": None, "server": 16}):
+            self.assertEqual(backups.due_kinds(), ["monthly", "yearly"])
+            made = backups.run_due_backups()
+            self.assertEqual([m["kind"] for m in made], ["monthly", "yearly"])
+            self.assertEqual(backups.due_kinds(), [])
+            self.assertEqual(backups.run_due_backups(), [])
+        now = timezone.localtime()
+        self.assertTrue(made[0]["file"].startswith(f"monthly/press_backup_{now:%Y-%m}."))
+        self.assertTrue(made[1]["file"].startswith(f"yearly/press_backup_{now:%Y}."))
+
+    def test_master_lists_downloads_and_cannot_escape_the_folder(self):
+        from unittest import mock
+
+        from core import backups
+        self.login(self.master.username, "master-pass-1")
+        with mock.patch.object(backups, "find_tools", return_value={"tools": None, "server": 16}):
+            r = self.client.post("/api/master/backups/")
+        self.assertEqual(r.status_code, 200, r.content)
+        files = r.json()["files"]
+        self.assertEqual(len(files), 1)
+        r = self.client.get("/api/master/backups/download/?file=" + files[0]["file"])
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("attachment", r["Content-Disposition"])
+        for bad in ("../../etc/passwd", "manual/../../x.dump", "/etc/passwd", "manual/other.dump"):
+            self.assertEqual(self.client.get("/api/master/backups/download/?file=" + bad).status_code, 404, bad)
+            r = self.client.post("/api/master/backups/restore/", {"file": bad, "confirm": True}, format="json")
+            self.assertEqual(r.status_code, 400, bad)
+        self.assertEqual(self.client.post("/api/master/backups/restore/", {"file": files[0]["file"]}, format="json").status_code, 400)
+
+    def test_master_can_use_own_colours(self):
+        self.login("boss")
+        self.assertEqual(self.client.post("/api/master/theme/preview/", {"colors": {}}, format="json").status_code, 403)
+        self.login(self.master.username, "master-pass-1")
+        bad = {"sidebar": "#123456", "primary": "red;} body{display:none", "accent": "#ffffff"}
+        r = self.client.post("/api/master/theme/", {"theme": "custom", "colors": bad}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("main colour", r.json()["detail"])
+        r = self.client.post("/api/master/theme/preview/", {"colors": {"sidebar": "#FFFFFF", "primary": "ffd54f", "accent": "#00838f"}},
+                             format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        v = r.json()["vars"]
+        self.assertEqual(v["--on-primary"], "#1f2333")   # yellow buttons get dark text
+        self.assertNotEqual(v["--side-strong"], "#ffffff")  # white menu gets dark text
+        colours = {"sidebar": "#0f2747", "primary": "#1E63C4", "accent": "#d84315"}
+        r = self.client.post("/api/master/theme/", {"theme": "custom", "colors": colours}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()["custom"]["primary"], "#1e63c4")
+        self.login("boss")
+        page = self.client.get("/")
+        self.assertContains(page, 'data-theme="custom"')
+        self.assertContains(page, "--primary: #1e63c4")
+        self.client.logout()
+        self.assertContains(self.client.get("/login/"), "--primary: #1e63c4")
+        # choosing a ready-made theme again keeps the saved colours for later
+        self.login(self.master.username, "master-pass-1")
+        r = self.client.post("/api/master/theme/", {"theme": "teal"}, format="json")
+        self.assertEqual(r.json()["custom"]["sidebar"], "#0f2747")
+        self.assertNotContains(self.client.get("/"), 'id="theme-custom"')
+
+    def test_theme_is_used_for_everyone(self):
+        self.login(self.master.username, "master-pass-1")
+        self.assertEqual(self.client.post("/api/master/theme/", {"theme": "nope"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/master/theme/", {"theme": "teal"}, format="json").status_code, 200)
+        self.login("boss")
+        self.assertContains(self.client.get("/"), 'data-theme="teal"')
+        self.client.logout()
+        self.assertContains(self.client.get("/login/"), 'data-theme="teal"')

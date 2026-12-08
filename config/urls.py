@@ -72,7 +72,10 @@ urlpatterns = [
     path("about/", v.page("about.html", roles=None), name="about"),
     path("profile/", v.page("profile/profile.html", roles=None), name="profile"),
     path("profile/password/", v.page("profile/password.html", roles=None), name="profile-password"),
+    path("subscription/", v.page("subscription.html", roles=ADMIN), name="subscription"),
     path("master/modules/", v.MasterPage.as_view(template_name="master/modules.html"), name="master-modules"),
+    path("master/backups/", v.MasterPage.as_view(template_name="master/backups.html"), name="master-backups"),
+    path("master/theme/", v.MasterPage.as_view(template_name="master/theme.html"), name="master-theme"),
     path("company/logo/", v.company_image, {"kind": "logo"}, name="company-logo"),
     path("company/icon/", v.company_image, {"kind": "icon"}, name="company-icon"),
 ]

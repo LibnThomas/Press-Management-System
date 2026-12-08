@@ -6,7 +6,7 @@
   <div class="actions"><a class="btn secondary" href="/reports/">All Reports</a><button class="btn" onclick="window.print()">Print</button></div></div>
 <div class="card">
   <div class="center mb-2">
-    <h2 class="mb-0" style="color:#8e24aa">{{ company.name }}</h2>
+    <h2 class="mb-0" style="color:var(--primary)">{{ company.name }}</h2>
     <div class="muted">{{ report_title }} · {{ today|date:"d-m-Y" }}</div>
   </div>
   <div id="table"></div>

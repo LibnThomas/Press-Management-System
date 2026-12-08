@@ -1,0 +1,516 @@
+"""Database backups kept in a folder: monthly and yearly dumps, made automatically, and restore.
+
+Folder layout (the folder is chosen by the master login, default BACKUP_DIR in .env):
+
+    monthly/press_backup_2026-12.dump        first backup of each month (made automatically)
+    yearly/press_backup_2026.dump            first backup of each year  (made automatically)
+    manual/press_backup_2026-12-01_10-30-00.dump          "Back up now"
+    before-restore/press_backup_2026-12-01_10-31-00.dump  safety copy made before every restore
+
+Files are PostgreSQL dumps (pg_dump custom format, restored with pg_restore). If pg_dump can't
+be found or fails, the backup is written in the app's own JSON format instead, so a backup is
+never skipped.
+
+Automatic backups: while the app is running it checks every 15 minutes whether this month's
+and this year's backup exist and makes them if not (core.middleware.ScheduledBackupMiddleware).
+`python manage.py run_backups` does the same from cron / launchd.
+
+A restore replaces all business data with the backup's. These stay as they are: the master
+login, module switches, subscription date and its history, theme and backup settings, and
+the people who are logged in (if their login is in the backup).
+"""
+import glob
+import logging
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+
+from django.conf import settings
+from django.db import connection
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+PREFIX = "press_backup_"
+KINDS = {
+    "monthly": "Monthly",
+    "yearly": "Yearly",
+    "manual": "Back up now",
+    "before-restore": "Before a restore",
+}
+EXTS = (".dump", ".json")
+FILE_RE = re.compile(r"^(monthly|yearly|manual|before-restore)/" + PREFIX + r"[0-9A-Za-z_.-]+\.(dump|json)$")
+CANDIDATE_DIRS = [
+    "/opt/homebrew/bin", "/usr/local/bin",
+    "/Applications/Postgres.app/Contents/Versions/latest/bin",
+    "/Applications/Postgres.app/Contents/Versions/*/bin",
+    "/opt/homebrew/opt/postgresql@*/bin", "/usr/local/opt/postgresql@*/bin",
+    "/opt/homebrew/opt/libpq/bin", "/usr/local/opt/libpq/bin",
+    "/Library/PostgreSQL/*/bin", "/usr/lib/postgresql/*/bin", "/usr/bin",
+    "C:/Program Files/PostgreSQL/*/bin",
+]
+
+_lock = threading.RLock()
+_tools_cache = {"at": 0.0, "value": None}
+
+
+class BackupError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ folder
+def resolve_dir(text):
+    """The backup folder as a full path (empty = BACKUP_DIR from settings / .env)."""
+    text = (text or "").strip() or settings.BACKUP_DIR
+    path = Path(text).expanduser()
+    if not path.is_absolute():
+        path = Path(settings.BASE_DIR) / path
+    return path.resolve()
+
+
+def backup_dir(config=None):
+    from .models import SystemConfig
+
+    return resolve_dir((config or SystemConfig.get()).backup_dir)
+
+
+def check_dir(path):
+    """Create the folder if needed and make sure files can be written in it."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        test = path / ".press_write_test"
+        test.write_text("ok")
+        test.unlink()
+    except OSError as exc:
+        raise BackupError(f"Can't save backups in {path}: {exc.strerror or exc}.") from exc
+
+
+# ------------------------------------------------------------------ pg_dump / pg_restore
+def is_postgres():
+    return connection.vendor == "postgresql"
+
+
+def server_version():
+    if not is_postgres():
+        return None
+    try:
+        connection.ensure_connection()
+        return connection.pg_version // 10000
+    except Exception:  # noqa: BLE001 - only informative
+        return None
+
+
+def _tool_version(path):
+    try:
+        out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(r"(\d+)(?:\.\d+)*", out or "")
+    return int(match.group(1)) if match else None
+
+
+def find_tools(refresh=False):
+    """pg_dump + pg_restore from one folder, new enough for the database server (or None)."""
+    if not refresh and _tools_cache["value"] is not None and time.time() - _tools_cache["at"] < 300:
+        return _tools_cache["value"]
+    exe = ".exe" if os.name == "nt" else ""
+    folders = []
+    if settings.PG_BIN_DIR:
+        folders.append(os.path.expanduser(settings.PG_BIN_DIR))
+    on_path = shutil.which("pg_dump")
+    if on_path:
+        folders.append(os.path.dirname(on_path))
+    for pattern in CANDIDATE_DIRS:
+        folders.extend(sorted(glob.glob(pattern), reverse=True))
+    found, seen = [], set()
+    for folder in folders:
+        dump, restore = os.path.join(folder, "pg_dump" + exe), os.path.join(folder, "pg_restore" + exe)
+        if not (os.path.isfile(dump) and os.access(dump, os.X_OK) and os.path.isfile(restore)):
+            continue
+        real = os.path.realpath(dump)
+        if real in seen:
+            continue
+        seen.add(real)
+        version = _tool_version(dump)
+        if version:
+            found.append({"pg_dump": dump, "pg_restore": restore, "version": version})
+    server = server_version()
+    choice = None
+    if found:
+        good = [t for t in found if server is None or t["version"] >= server]
+        choice = good[0] if good else max(found, key=lambda t: t["version"])
+    value = {"tools": choice, "server": server}
+    _tools_cache.update(at=time.time(), value=value)
+    return value
+
+
+def _pg_env():
+    db = connection.settings_dict
+    env = os.environ.copy()
+    for key, var in (("HOST", "PGHOST"), ("PORT", "PGPORT"), ("USER", "PGUSER"), ("PASSWORD", "PGPASSWORD")):
+        if db.get(key):
+            env[var] = str(db[key])
+    return env, str(db["NAME"])
+
+
+def _last_line(text):
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return (lines[-1] if lines else "unknown error")[:300]
+
+
+def _pg_dump(tools, target):
+    env, name = _pg_env()
+    part = target.with_name(target.name + ".part")
+    cmd = [tools["pg_dump"], "--format=custom", "--no-owner", "--no-privileges",
+           "--exclude-table-data=django_session", f"--file={part}", f"--dbname={name}"]
+    try:
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        part.unlink(missing_ok=True)
+        raise BackupError(f"pg_dump could not run ({exc})") from exc
+    if result.returncode != 0 or not part.exists() or part.stat().st_size == 0:
+        part.unlink(missing_ok=True)
+        raise BackupError(f"pg_dump failed: {_last_line(result.stderr)}")
+    os.replace(part, target)
+    return target
+
+
+def _json_dump(target):
+    from django.apps import apps
+    from django.core import serializers
+
+    from .api import BACKUP_MODELS
+
+    objects = []
+    for label in BACKUP_MODELS:
+        qs = apps.get_model(label).objects.all()
+        if label == "auth.User":
+            qs = qs.filter(master_account__isnull=True)  # the master login is never in a backup
+        objects.extend(qs)
+    part = target.with_name(target.name + ".part")
+    with open(part, "w", encoding="utf-8") as fh:
+        serializers.serialize("json", objects, indent=1, stream=fh)
+    os.replace(part, target)
+    return target
+
+
+# ------------------------------------------------------------------ making backups
+def _stamp(kind, now):
+    if kind == "monthly":
+        return now.strftime("%Y-%m")
+    if kind == "yearly":
+        return now.strftime("%Y")
+    return now.strftime("%Y-%m-%d_%H-%M-%S")
+
+
+def _existing(folder, stamp):
+    for ext in EXTS:
+        path = folder / f"{PREFIX}{stamp}{ext}"
+        if path.exists():
+            return path
+    return None
+
+
+def _record(config, root, path, problem):
+    config.last_backup_at = timezone.now()
+    config.last_backup_file = str(path.relative_to(root)) if path else config.last_backup_file
+    config.last_backup_error = problem
+    config.save(update_fields=["last_backup_at", "last_backup_file", "last_backup_error"])
+
+
+def make_backup(kind="manual", copy_from=None):
+    """Write one backup file. Returns {"file": "monthly/press_backup_2026-12.dump", ...}."""
+    from .models import SystemConfig
+
+    if kind not in KINDS:
+        raise BackupError("Unknown kind of backup.")
+    with _lock:
+        config = SystemConfig.get()
+        root = backup_dir(config)
+        folder = root / kind
+        check_dir(folder)
+        stamp = _stamp(kind, timezone.localtime())
+        if kind in ("monthly", "yearly") and _existing(folder, stamp):
+            path = _existing(folder, stamp)
+            return {"file": str(path.relative_to(root)), "kind": kind, "made": False, "warning": ""}
+        base = folder / f"{PREFIX}{stamp}"
+        n = 1
+        while _existing(folder, base.name[len(PREFIX):]):
+            n += 1
+            base = folder / f"{PREFIX}{stamp}_{n}"
+        warning, path = "", None
+        if copy_from is not None and copy_from.exists():
+            path = Path(str(base) + copy_from.suffix)
+            shutil.copy2(copy_from, path)
+        elif is_postgres():
+            tools = find_tools()["tools"]
+            if tools:
+                try:
+                    path = _pg_dump(tools, Path(str(base) + ".dump"))
+                except BackupError as exc:
+                    warning = str(exc)
+            else:
+                warning = "pg_dump was not found (set PG_BIN_DIR in the .env file to its folder)"
+        else:
+            warning = "the database is not PostgreSQL"
+        if path is None:
+            path = _json_dump(Path(str(base) + ".json"))
+            warning = (warning + "; saved in the app's own format (.json) instead") if warning else ""
+        _record(config, root, path, warning)
+        return {"file": str(path.relative_to(root)), "kind": kind, "made": True, "warning": warning}
+
+
+def due_kinds(config=None):
+    from .models import SystemConfig
+
+    config = config or SystemConfig.get()
+    root, now = backup_dir(config), timezone.localtime()
+    due = []
+    if config.monthly_backups and not _existing(root / "monthly", _stamp("monthly", now)):
+        due.append("monthly")
+    if config.yearly_backups and not _existing(root / "yearly", _stamp("yearly", now)):
+        due.append("yearly")
+    return due
+
+
+@contextmanager
+def _folder_lock(root):
+    """Stops two programs (the app and a cron job) making the same backup at once."""
+    lock = root / ".backup.lock"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        if lock.exists() and time.time() - lock.stat().st_mtime > 3 * 3600:
+            lock.unlink(missing_ok=True)  # left behind by a program that stopped half-way
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        yield False
+        return
+    except OSError:
+        yield True  # folder problems are reported by make_backup
+        return
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        yield True
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def run_due_backups():
+    """Make this month's / this year's backup if it isn't there yet. Returns what was made."""
+    from .models import SystemConfig
+
+    if not _lock.acquire(blocking=False):
+        return []
+    try:
+        config = SystemConfig.get()
+        due = due_kinds(config)
+        if not due:
+            return []
+        made, first = [], None
+        with _folder_lock(backup_dir(config)) as got_it:
+            if not got_it:
+                return []
+            for kind in due:
+                try:
+                    # on 1 January both are due: the yearly one is a copy of the monthly one
+                    result = make_backup(kind, copy_from=first)
+                    made.append(result)
+                    if first is None:
+                        first = backup_dir(config) / result["file"]
+                except Exception as exc:  # noqa: BLE001 - keep the reason for the master page
+                    logger.exception("%s backup failed", kind)
+                    config.refresh_from_db()
+                    config.last_backup_error = f"{KINDS[kind]} backup failed: {exc}"
+                    config.save(update_fields=["last_backup_error"])
+        return made
+    finally:
+        _lock.release()
+
+
+_last_check = {"at": None}
+CHECK_EVERY = 15 * 60
+
+
+def maybe_run_scheduled():
+    """Called on requests: at most every 15 minutes, check for due backups in the background."""
+    if not getattr(settings, "BACKUP_AUTO", True):
+        return
+    now = time.monotonic()
+    if _last_check["at"] is not None and now - _last_check["at"] < CHECK_EVERY:
+        return
+    _last_check["at"] = now
+    threading.Thread(target=_scheduled, name="press-backup", daemon=True).start()
+
+
+def _scheduled():
+    from django.db import connections
+
+    try:
+        run_due_backups()
+    except Exception:  # noqa: BLE001 - a background job must never crash the app
+        logger.exception("Scheduled backup check failed")
+    finally:
+        connections.close_all()
+
+
+# ------------------------------------------------------------------ listing
+def list_backups(root=None):
+    root = root or backup_dir()
+    files = []
+    for kind, label in KINDS.items():
+        folder = root / kind
+        if not folder.is_dir():
+            continue
+        for path in folder.iterdir():
+            if not (path.is_file() and path.name.startswith(PREFIX) and path.suffix in EXTS):
+                continue
+            info = path.stat()
+            files.append({
+                "file": f"{kind}/{path.name}", "kind": kind, "kind_label": label, "name": path.name,
+                "size": info.st_size, "format": "PostgreSQL dump" if path.suffix == ".dump" else "JSON",
+                "modified": timezone.localtime(datetime.fromtimestamp(info.st_mtime, tz=timezone.get_current_timezone())).isoformat(),
+            })
+    files.sort(key=lambda f: f["modified"], reverse=True)
+    return files
+
+
+def resolve_file(rel, root=None):
+    """A backup file inside the backup folder (anything else is refused)."""
+    root = root or backup_dir()
+    rel = str(rel or "").replace("\\", "/").strip()
+    if not FILE_RE.match(rel):
+        raise BackupError("Unknown backup file.")
+    path = (root / rel).resolve()
+    if root.resolve() not in path.parents or not path.is_file():
+        raise BackupError("This backup file is not in the backup folder any more.")
+    return path
+
+
+# ------------------------------------------------------------------ restore
+KEPT_MODELS = ["core.SystemConfig", "core.Subscription", "core.SubscriptionLog", "core.ModuleSetting"]
+
+
+def _keep():
+    """What stays as it is during a restore."""
+    from django.apps import apps
+    from django.contrib.auth import get_user_model
+    from django.contrib.sessions.models import Session
+    from django.core import serializers
+
+    rows = [obj for label in KEPT_MODELS for obj in apps.get_model(label).objects.all()]
+    master = get_user_model().objects.filter(master_account__isnull=False).first()
+    fields = ["username", "password", "first_name", "last_name", "email", "is_active", "is_staff",
+              "is_superuser", "last_login", "date_joined"]
+    return {
+        "rows": serializers.serialize("json", rows),
+        "sessions": list(Session.objects.values("session_key", "session_data", "expire_date")),
+        "master": {f: getattr(master, f) for f in fields} if master else None,
+    }
+
+
+def _drop_tables_of_unapplied_migrations():
+    """A backup made before an update lacks newer tables; drop them so `migrate` can create them."""
+    from django.db.migrations.executor import MigrationExecutor
+    from django.db.migrations.operations import CreateModel
+
+    executor = MigrationExecutor(connection)
+    plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+    existing = set(connection.introspection.table_names())
+    drop = []
+    for migration, backwards in plan:
+        if backwards:
+            continue
+        for op in migration.operations:
+            if isinstance(op, CreateModel):
+                table = op.options.get("db_table") or f"{migration.app_label}_{op.name_lower}"
+                if table in existing:
+                    drop.append(table)
+    if drop:
+        with connection.cursor() as cursor:
+            for table in drop:
+                cursor.execute(f'DROP TABLE IF EXISTS "{table}" CASCADE')
+
+
+def _put_back(kept):
+    from django.apps import apps
+    from django.contrib.auth import get_user_model
+    from django.contrib.sessions.models import Session
+    from django.core import serializers
+    from django.core.management import call_command
+    from django.db import transaction
+
+    from accounts.models import MasterAccount
+
+    from .api import reset_sequences
+
+    if is_postgres():
+        _drop_tables_of_unapplied_migrations()
+    call_command("migrate", interactive=False, verbosity=0)
+    models = [apps.get_model(label) for label in KEPT_MODELS]
+    with transaction.atomic():
+        for model in models:
+            model.objects.all().delete()
+        for obj in serializers.deserialize("json", kept["rows"]):
+            obj.save()
+        reset_sequences(models)
+        master = kept["master"]
+        if master:
+            User = get_user_model()
+            user = User.objects.filter(username=master["username"]).first() or User(username=master["username"])
+            for field, value in master.items():
+                setattr(user, field, value)
+            user.save()
+            MasterAccount.objects.exclude(user=user).delete()
+            MasterAccount.objects.get_or_create(user=user)
+        Session.objects.bulk_create([Session(**s) for s in kept["sessions"]], ignore_conflicts=True)
+
+
+def _pg_restore(path):
+    from django.db import connections
+
+    tools = find_tools()["tools"]
+    if not tools:
+        raise BackupError("pg_restore was not found (set PG_BIN_DIR in the .env file to its folder).")
+    env, name = _pg_env()
+    # other connections to this database would stop the tables being replaced
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                       "WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user")
+    connections.close_all()
+    cmd = [tools["pg_restore"], "--clean", "--if-exists", "--no-owner", "--no-privileges",
+           "--single-transaction", f"--dbname={name}", str(path)]
+    try:
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BackupError(f"pg_restore could not run ({exc}). Nothing was changed.") from exc
+    if result.returncode != 0:
+        raise BackupError(f"pg_restore failed, nothing was changed: {_last_line(result.stderr)}")
+
+
+def restore_backup(rel):
+    """Replace the data with a backup file's. A safety backup of the current data is made first."""
+    from .api import restore_json
+
+    path = resolve_file(rel)
+    with _lock:
+        safety = make_backup("before-restore")
+        kept = _keep()
+        if path.suffix == ".dump":
+            if not is_postgres():
+                raise BackupError("A PostgreSQL dump can only be restored into a PostgreSQL database.")
+            _pg_restore(path)
+            _put_back(kept)
+        else:
+            try:
+                restore_json(path.read_text(encoding="utf-8"))
+            except ValueError as exc:
+                raise BackupError(str(exc)) from exc
+            _put_back(kept)
+    return {"safety": safety["file"]}

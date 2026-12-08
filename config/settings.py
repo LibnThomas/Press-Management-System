@@ -6,6 +6,7 @@ Configuration is read from environment variables; a local `.env` file is loaded
 automatically if present (see `.env.example`).
 """
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -55,6 +56,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "core.middleware.ModuleGateMiddleware",
+    "core.middleware.SubscriptionGateMiddleware",
+    "core.middleware.ScheduledBackupMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -133,3 +136,18 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "core.api_utils.exception_handler",
     "COERCE_DECIMAL_TO_STRING": False,
 }
+
+# ------------------------------------------------------------ subscription ---
+# SUBSCRIPTION_EXPIRES (YYYY-MM-DD) is read once, when `migrate` first creates the subscription.
+# After the date passes there are this many days of daily warnings before the system locks.
+SUBSCRIPTION_GRACE_DAYS = int(env("SUBSCRIPTION_GRACE_DAYS", "15"))
+# Secret for renewal codes. Must be the same on the system that makes the codes and on every client.
+RENEWAL_SECRET = env("RENEWAL_SECRET", "")
+
+# ------------------------------------------------------- database backups ---
+# Monthly and yearly backups go to this folder (the master login can choose another one in the app).
+BACKUP_DIR = env("BACKUP_DIR", "") or str(BASE_DIR / "backups")
+# Folder holding pg_dump / pg_restore when they are not on the PATH (e.g. Postgres.app on a Mac).
+PG_BIN_DIR = env("PG_BIN_DIR", "")
+# Make the monthly / yearly backup automatically while the app is running.
+BACKUP_AUTO = env_bool("BACKUP_AUTO", True) and "test" not in sys.argv[1:2]

@@ -15,8 +15,12 @@ def ensure_master_login(sender, verbosity=1, using="default", **kwargs):
     """
     from django.contrib.auth import get_user_model
 
+    from django.db import connections
+
     from .models import MasterAccount
 
+    if MasterAccount._meta.db_table not in connections[using].introspection.table_names():
+        return  # going back with `migrate accounts 0001`: the table isn't there
     if MasterAccount.objects.using(using).exists():
         return
     User = get_user_model()

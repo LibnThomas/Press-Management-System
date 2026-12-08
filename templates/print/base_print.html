@@ -68,7 +68,14 @@
     .pp-panel { display: none !important; }
     .pp-grid { display: block; }
     .pp-stage { overflow: visible; padding: 0; }
-    .sheet { margin: 0; box-shadow: none; width: auto; min-height: auto; padding: 0; }
+    .sheet { margin: 0; box-shadow: none; width: auto; min-height: auto; padding: 0; zoom: 1 !important; }
+  }
+  /* phones: the A4 page is shown smaller so all of it fits the screen (printing is not affected) */
+  @media (max-width: 640px) {
+    .pp-panel { padding: .75rem; gap: 10px; }
+    .pp-field { flex: 1 1 100%; }
+    .pp-actions { width: 100%; }
+    .pp-actions .btn { flex: 1 1 0; }
   }
 </style>
 {% block style %}{% endblock %}
@@ -119,6 +126,17 @@
     document.addEventListener("keydown", function (e) {
       if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) { e.preventDefault(); doPrint(); }
     });
+    // shrink the A4 page to the width of the screen when the screen is narrower than A4
+    var stage = document.querySelector(".pp-stage"), sheet = document.querySelector(".sheet");
+    function fitSheet() {
+      if (!stage || !sheet) return;
+      sheet.style.zoom = "";
+      var room = stage.clientWidth - 2, width = sheet.offsetWidth;
+      if (width > room && room > 0) sheet.style.zoom = String(Math.max(0.35, room / width));
+    }
+    fitSheet();
+    window.addEventListener("resize", fitSheet);
+    window.addEventListener("load", fitSheet);
     document.getElementById("pp-cancel").addEventListener("click", function () {
       window.close();  // works when the preview was opened in its own tab
       setTimeout(function () {

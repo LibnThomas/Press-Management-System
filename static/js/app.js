@@ -42,6 +42,11 @@
       const msg = (data && (data.detail || data.message)) || res.statusText || "Request failed.";
       const err = new Error(msg);
       err.data = data; err.status = res.status;
+      if (data && data.code === "subscription_locked") {
+        // the system is locked until the subscription is renewed: explain in the renewal pop-up
+        err.subscription = true;
+        renewal({});
+      }
       throw err;
     }
     return data;
@@ -60,7 +65,7 @@
     setTimeout(() => t.remove(), 4200);
   }
   const ok = (m) => toast(m, "success");
-  const fail = (e) => toast(e && e.message ? e.message : String(e), "error");
+  const fail = (e) => { if (e && e.subscription) return; toast(e && e.message ? e.message : String(e), "error"); };
 
   /* ----------------------------------------------------------- modals */
   function modal(html, opts) {
@@ -135,6 +140,8 @@
    */
   function renderTable(el, cfg) {
     const cols = cfg.columns;
+    const old = el.querySelector(".table-wrap");
+    if (old && fitObserver) fitObserver.unobserve(old);
     let html = '<div class="table-wrap' + (cfg.scroll ? " scroll-y" : "") + '"><table class="data"><thead><tr>';
     cols.forEach((c) => { html += '<th class="' + (c.num ? "num " : "") + (c.cls || "") + '">' + esc(c.label) + "</th>"; });
     html += "</tr></thead><tbody>";
@@ -146,13 +153,14 @@
         html += '<tr data-i="' + i + '" class="' + (cfg.onRowClick ? "clickable " : "") + extra + '">';
         cols.forEach((c) => {
           const val = c.render ? c.render(row) : esc(row[c.key]);
-          html += '<td class="' + (c.num ? "num " : "") + (c.cls || "") + '">' + (val === undefined ? "" : val) + "</td>";
+          html += '<td class="' + (c.num ? "num " : "") + (c.cls || "") + '" data-label="' + esc(c.label || "") + '">' + (val === undefined ? "" : val) + "</td>";
         });
         html += "</tr>";
       });
     }
     html += "</tbody></table></div>";
     el.innerHTML = html;
+    watchFit($(".table-wrap", el));
     if (cfg.onRowClick) {
       $$("tbody tr[data-i]", el).forEach((tr) => {
         tr.addEventListener("click", (e) => {
@@ -170,6 +178,56 @@
         if (cfg.onAction) cfg.onAction(btn.dataset.action, cfg.rows[+tr.dataset.i], btn);
       });
     });
+  }
+
+  /* ------------------------------------------- delete button in table rows */
+  const TRASH = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>';
+  /**
+   * rowDelete({what, name(row), id(row), url(row), warning(row), done(row)})
+   * gives {column, onAction} for renderTable: a Delete button in each row that asks for
+   * confirmation in a pop-up, deletes the record and calls done().
+   */
+  function rowDelete(cfg) {
+    return {
+      column: { label: "", cls: "row-del", render: (r) =>
+        '<button type="button" class="btn-del" data-action="delete" title="Delete" aria-label="Delete ' + esc(cfg.name(r)) + '">' + TRASH + "</button>" },
+      onAction: async (action, row, btn) => {
+        if (action !== "delete") return;
+        const id = cfg.id ? cfg.id(row) : "";
+        const warning = cfg.warning ? cfg.warning(row) : "";
+        const message = "Delete " + cfg.what + " \u201c" + cfg.name(row) + "\u201d" + (id !== "" && id !== undefined ? " (ID " + id + ")" : "") + "?" +
+          (warning ? "\n\n" + warning : "") + "\n\nThis can't be undone.";
+        if (!(await confirmBox(message, { title: "Delete " + cfg.what, danger: true, okText: "Delete" }))) return;
+        btn.disabled = true;
+        try {
+          const r = await api(cfg.url(row), { method: "DELETE" });
+          ok((r && r.detail) || "Deleted.");
+          if (cfg.done) cfg.done(row);
+        } catch (err) { btn.disabled = false; fail(err); }
+      },
+    };
+  }
+
+  /* ----------------------------------------- tables on phones: one card per row */
+  // When a list is wider than a phone screen, each row is shown as a small card with the
+  // column names beside the values (no sideways scrolling). Bigger screens keep the table.
+  const STACK_MAX = 900;
+  let fitObserver = null;
+  function fitTable(wrap) {
+    const table = wrap && wrap.querySelector("table.data");
+    if (!table) return;
+    const width = wrap.clientWidth;
+    if (!width || String(width) === wrap.dataset.fitW) return;
+    wrap.dataset.fitW = String(width);
+    table.classList.remove("stack");
+    if (window.innerWidth <= STACK_MAX && table.scrollWidth > width + 2) table.classList.add("stack");
+  }
+  function watchFit(wrap) {
+    if (!wrap) return;
+    fitTable(wrap);
+    if (!window.ResizeObserver) return;
+    if (!fitObserver) fitObserver = new ResizeObserver((entries) => entries.forEach((e) => fitTable(e.target)));
+    fitObserver.observe(wrap);
   }
 
   /* -------------------------------------------------------------- forms */
@@ -325,10 +383,147 @@
   }
   function watchModulesOff() {
     const cfg = readModulesOff();
-    if (!cfg.modules || !cfg.modules.length || !window.MutationObserver) return;
+    const locked = subLocked();
+    if ((!cfg.modules || !cfg.modules.length) && !locked) return;
+    if (!window.MutationObserver) return;
     new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => {
-      if (n.nodeType === 1) applyModulesOff(n);
+      if (n.nodeType !== 1) return;
+      applyModulesOff(n);
+      if (locked) markLocked(n);
     }))).observe(document.body, { childList: true, subtree: true });
+  }
+
+  /* -------------------------------------------- subscription and renewal */
+  // After the renewal date there are 15 days of daily warnings; after that the system is locked
+  // (the server blocks adding / changing). Links to blocked screens show a lock and open the
+  // renewal pop-up instead; the Admin can renew right there by pasting a renewal code.
+  let subState;
+  function readSub() {
+    if (subState !== undefined) return subState;
+    const el = document.getElementById("subscription-state");
+    try { subState = el ? JSON.parse(el.textContent) : null; } catch (e) { subState = null; }
+    return subState;
+  }
+  function subLocked() { const s = readSub(); return !!(s && s.status === "locked" && !s.is_master); }
+  function lockedUrl(url) {
+    const s = readSub();
+    if (!subLocked() || url.origin !== window.location.origin) return false;
+    const path = url.pathname;
+    if ((s.allow || []).some((p) => (p === "/" ? path === "/" : path.startsWith(p)))) return false;
+    return (s.rules || []).some((r) => matchRule(r, url));
+  }
+  function linkUrl(a) {
+    const href = a.getAttribute("href");
+    if (!href || href.charAt(0) === "#" || href.indexOf("javascript:") === 0) return null;
+    try { return new URL(href, window.location.origin); } catch (e) { return null; }
+  }
+  function markLocked(root) {
+    if (!subLocked()) return;
+    const links = root.matches && root.matches("a[href]") ? [root] : $$("a[href]", root);
+    links.forEach((a) => {
+      const url = linkUrl(a);
+      if (url && lockedUrl(url)) { a.classList.add("sub-locked"); a.title = "Locked - the subscription has expired"; }
+    });
+  }
+  const ICON_ALERT = '<svg width="22" height="22"><use href="#i-alert"/></svg>';
+  const ICON_LOCK = '<svg width="22" height="22"><use href="#i-lock"/></svg>';
+  const ICON_OK = '<svg width="22" height="22"><use href="#i-shield"/></svg>';
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+  /** The renewal pop-up. opts.what = name of the screen that was clicked. */
+  function renewal(opts) {
+    opts = opts || {};
+    const s = readSub() || {};
+    if ($(".renew-modal")) return;
+    const st = s.status;
+    let title, intro, dot = st;
+    if (st === "locked") {
+      title = "Renewal needed";
+      intro = (opts.what ? "\u201c" + opts.what + "\u201d is locked" : "This can't be done right now") +
+        " because the subscription has expired and the " + s.grace_days + "-day cool-off period is over. " +
+        "Reports, lists and printing still work; adding or changing anything needs a renewal.";
+    } else if (st === "grace") {
+      title = "Subscription expired";
+      intro = "The subscription expired on " + s.expires_display + ". Everything still works for now, but the system " +
+        "will be locked on " + s.lock_display + " unless it is renewed.";
+    } else {
+      title = "Renew subscription"; dot = "active";
+      intro = "Paste the renewal code you received; the new expiry date is read from it.";
+    }
+    let facts = "";
+    if (s.expires_display) {
+      facts = '<div class="facts"><span>' + (st === "active" ? "Valid till" : "Expired on") + "</span><strong>" + esc(s.expires_display) + "</strong>";
+      if (st === "grace") facts += "<span>Days left</span><strong>" + esc(plural(s.grace_days_left, "day")) + "</strong><span>Locks on</span><strong>" + esc(s.lock_display) + "</strong>";
+      if (st === "locked") facts += "<span>Locked since</span><strong>" + esc(s.lock_display) + "</strong>";
+    }
+    if (s.install_id) {
+      facts = (facts || '<div class="facts">') + '<span>Installation ID</span><strong class="mono">' + esc(s.install_id) + "</strong>";
+    }
+    if (facts) facts += "</div>";
+    const canRenew = !!s.can_renew;
+    const body = canRenew
+      ? '<form data-renew-form novalidate><div class="field"><label for="renew-code">Renewal code</label>' +
+        '<input id="renew-code" name="code" class="mono" placeholder="XXXXX-XXXXX-XXXXX-..." autocomplete="off" spellcheck="false"></div>' +
+        '<div class="result" aria-live="polite"></div>' +
+        '<div class="form-actions"><button type="button" class="btn secondary" data-close>' + (st === "locked" ? "Close" : "Remind me later") + "</button>" +
+        '<button type="submit" class="btn">Renew</button></div></form>'
+      : '<p class="mb-0"><strong>' + esc(s.contact || "Please ask your administrator to renew the subscription.") + "</strong></p>" +
+        '<div class="form-actions"><button type="button" class="btn" data-close>OK</button></div>';
+    const m = modal('<div class="renew-modal"><div class="renew-head"><div class="dot ' + esc(dot) + '">' +
+      (st === "locked" ? ICON_LOCK : st === "grace" ? ICON_ALERT : ICON_OK) + "</div><h3>" + esc(title) + "</h3></div>" +
+      "<p>" + esc(intro) + "</p>" + facts + body + "</div>");
+    $$("[data-close]", m.el).forEach((b) => b.addEventListener("click", m.close));
+    const form = $("[data-renew-form]", m.el);
+    if (!form) { $("[data-close]", m.el).focus(); return; }
+    const input = $("#renew-code", m.el), result = $(".result", m.el), go = $('button[type="submit"]', m.el);
+    input.focus();
+    input.addEventListener("input", () => { result.className = "result"; result.textContent = ""; });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = input.value.trim();
+      result.className = "result";
+      if (!code) { result.className = "result bad"; result.textContent = "Paste the renewal code first."; input.focus(); return; }
+      busy(go, true);
+      try {
+        const r = await api("/api/subscription/renew/", { method: "POST", data: { code } });
+        result.className = "result " + (r.renewed ? "ok" : "bad");
+        result.textContent = r.detail;
+        if (r.renewed) {
+          go.textContent = "Renewed"; go.disabled = true;
+          setTimeout(() => window.location.reload(), 1800);
+          return;
+        }
+      } catch (err) {
+        result.className = "result bad"; result.textContent = err.message;
+      }
+      busy(go, false);
+    });
+  }
+  function subscriptionChrome() {
+    const s = readSub();
+    if (!s) return;
+    $$("[data-renew]").forEach((b) => b.addEventListener("click", () => renewal({})));
+    if (s.is_master) return;
+    if (subLocked()) {
+      markLocked(document);
+      document.addEventListener("click", (e) => {
+        const a = e.target.closest && e.target.closest("a[href]");
+        if (!a || e.defaultPrevented) return;
+        const url = linkUrl(a);
+        if (!url || !lockedUrl(url)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        renewal({ what: a.textContent.trim().replace(/\s+/g, " ") });
+      }, true);
+    } else if (s.status === "grace") {
+      // once a day (per browser and login) during the cool-off period
+      const key = "press-sub-warned-" + (s.user || "");
+      let shown = null;
+      try { shown = localStorage.getItem(key); } catch (e) { /* storage not available */ }
+      if (shown !== today()) {
+        try { localStorage.setItem(key, today()); } catch (e) { /* ignore */ }
+        setTimeout(() => renewal({}), 400);
+      }
+    }
   }
 
   /* ------------------------------------------ side menu stays where it was */
@@ -395,6 +590,7 @@
     });
     if (best) best.classList.add("active");
     applyModulesOff(document);
+    subscriptionChrome();
     watchModulesOff();
     passwordEyes(document);
     userMenu();
@@ -410,6 +606,6 @@
   window.App = {
     $, $$, api, toast, ok, fail, modal, confirmBox, alertBox, esc, num, money, round2, date, dateTime, today,
     badge, debounce, params, pathId, renderTable, readForm, fillForm, clearForm, setOptions, busy, tabs,
-    passwordEyes,
+    passwordEyes, renewal, rowDelete,
   };
 })();

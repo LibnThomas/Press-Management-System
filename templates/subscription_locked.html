@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Locked{% endblock %}
+{% block page_title %}Subscription expired{% endblock %}
+{% block content %}
+<div class="card center" style="max-width:600px;margin:2rem auto">
+  <div style="width:64px;height:64px;border-radius:50%;background:var(--danger-50);color:var(--danger);display:grid;place-items:center;margin:0 auto .8rem">
+    <svg width="30" height="30"><use href="#i-lock"/></svg></div>
+  <h2>This screen is locked</h2>
+  <p class="muted">The subscription expired on <strong>{{ subscription.expires_display }}</strong> and the {{ subscription.grace_days }}-day cool-off period is over.
+    Reports, lists and printing still work, but nothing can be added or changed until the subscription is renewed.</p>
+  {% if not subscription.can_renew %}<p class="mb-0"><strong>{{ subscription.contact }}</strong></p>{% endif %}
+  <div class="form-actions" style="justify-content:center">
+    <a class="btn secondary" href="/">Go to Dashboard</a>
+    {% if subscription.can_renew %}<button type="button" class="btn" data-renew>Renew now</button>{% endif %}
+  </div>
+</div>
+{% endblock %}

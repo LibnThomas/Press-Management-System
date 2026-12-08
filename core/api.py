@@ -5,7 +5,6 @@ from django.apps import apps
 from django.core import serializers as django_serializers
 from django.db import transaction
 from django.db.models import Count, Sum
-from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -143,7 +142,7 @@ def image_type(data):
 
 class CompanyImageAPI(APIView):
     """POST a picture (form field "file") to replace the logo or the browser tab icon;
-    DELETE to go back to the built-in picture. Used on the Settings & Backup page."""
+    DELETE to go back to the built-in picture. Used on the Settings page."""
 
     permission_classes = [IsAdminRole]
     parser_classes = [MultiPartParser, FormParser]
@@ -202,27 +201,6 @@ BACKUP_MODELS = [
 ]
 
 
-class BackupAPI(APIView):
-    """Download every record as one JSON file (replaces SQL Server BACKUP DATABASE)."""
-
-    permission_classes = [IsAdminRole]
-
-    def get(self, request):
-        objects = []
-        for label in BACKUP_MODELS:
-            model = apps.get_model(label)
-            qs = model.objects.all()
-            if label == "auth.User":
-                qs = qs.filter(master_account__isnull=True)  # the master login is never in a backup
-            objects.extend(qs)
-        payload = django_serializers.serialize("json", objects, indent=1,
-                                               fields=None, use_natural_foreign_keys=False)
-        stamp = timezone.localtime().strftime("%Y-%m-%d_%H%M")
-        response = HttpResponse(payload, content_type="application/json")
-        response["Content-Disposition"] = f'attachment; filename="press_backup_{stamp}.json"'
-        return response
-
-
 def reset_sequences(models):
     """After restoring records with their own numbers, move PostgreSQL's counters past them."""
     from django.core.management.color import no_style
@@ -233,58 +211,46 @@ def reset_sequences(models):
             cursor.execute(sql)
 
 
-class RestoreAPI(APIView):
-    """Upload a backup file: all current data is replaced by the backup's content."""
+def restore_json(raw):
+    """Replace all business data with a JSON backup's content. Returns the number of records.
 
-    permission_classes = [IsAdminRole]
-    parser_classes = [MultiPartParser, FormParser]
-
-    def post(self, request):
-        upload = request.FILES.get("file")
-        if not upload:
-            return error("Choose a backup file (.json) to restore.")
-        try:
-            raw = upload.read().decode("utf-8")
-            json.loads(raw)
-            objects = list(django_serializers.deserialize("json", raw))
-        except Exception as exc:  # noqa: BLE001 - report any parse problem to the user
-            return error(f"This is not a valid backup file ({exc}).")
-        if not any(obj.object._meta.label == "auth.User" for obj in objects):
-            return error("The backup has no user accounts; restoring it would lock everyone out.")
-        current_user = request.user.username
-        User = apps.get_model("auth.User")
-        master = User.objects.filter(master_account__isnull=False).first()
-        if master is not None:
-            # the master login is kept as it is: no login in the backup may take its name or number
-            backup_users = [o for o in objects if o.object._meta.label == "auth.User"]
-            if any(o.object.username.lower() == master.username.lower() for o in backup_users):
-                return error(f"The backup has a login named '{master.username}', which is the master login's name. "
+    Raises ValueError with a message for the user when the file can't be used.
+    """
+    try:
+        json.loads(raw)
+        objects = list(django_serializers.deserialize("json", raw))
+    except Exception as exc:  # noqa: BLE001 - report any parse problem to the user
+        raise ValueError(f"This is not a valid backup file ({exc}).") from exc
+    if not any(obj.object._meta.label == "auth.User" for obj in objects):
+        raise ValueError("The backup has no user accounts; restoring it would lock everyone out.")
+    User = apps.get_model("auth.User")
+    master = User.objects.filter(master_account__isnull=False).first()
+    if master is not None:
+        # the master login is kept as it is: no login in the backup may take its name or number
+        backup_users = [o for o in objects if o.object._meta.label == "auth.User"]
+        if any(o.object.username.lower() == master.username.lower() for o in backup_users):
+            raise ValueError(f"The backup has a login named '{master.username}', which is the master login's name. "
                              "Nothing was restored.")
-            taken = {o.object.pk for o in backup_users} | {master.pk}
-            next_pk = max(taken) + 1
-            moved = {}
-            for o in backup_users:
-                if o.object.pk == master.pk:
-                    moved[o.object.pk] = next_pk
-                    o.object.pk = o.object.id = next_pk
-                    next_pk += 1
-            if moved:
-                for o in objects:
-                    for field in ("user_id", "recorded_by_id"):
-                        if getattr(o.object, field, None) in moved:
-                            setattr(o.object, field, moved[getattr(o.object, field)])
-        with transaction.atomic():
-            for label in reversed(BACKUP_MODELS):
-                qs = apps.get_model(label).objects.all()
-                if label == "auth.User":
-                    qs = qs.filter(master_account__isnull=True)
-                qs.delete()
-            for obj in objects:
-                obj.save()
-            reset_sequences([apps.get_model(label) for label in BACKUP_MODELS])
-        restored_user = apps.get_model("auth.User").objects.filter(username=current_user).first()
-        message = "Database restored successfully."
-        if restored_user is None:
-            message += " Your login is not in this backup; please log in again with an account from the backup."
-        return Response({"detail": message, "records": len(objects)})
-
+        taken = {o.object.pk for o in backup_users} | {master.pk}
+        next_pk = max(taken) + 1
+        moved = {}
+        for o in backup_users:
+            if o.object.pk == master.pk:
+                moved[o.object.pk] = next_pk
+                o.object.pk = o.object.id = next_pk
+                next_pk += 1
+        if moved:
+            for o in objects:
+                for field in ("user_id", "recorded_by_id"):
+                    if getattr(o.object, field, None) in moved:
+                        setattr(o.object, field, moved[getattr(o.object, field)])
+    with transaction.atomic():
+        for label in reversed(BACKUP_MODELS):
+            qs = apps.get_model(label).objects.all()
+            if label == "auth.User":
+                qs = qs.filter(master_account__isnull=True)
+            qs.delete()
+        for obj in objects:
+            obj.save()
+        reset_sequences([apps.get_model(label) for label in BACKUP_MODELS])
+    return len(objects)

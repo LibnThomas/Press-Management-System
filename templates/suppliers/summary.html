@@ -1,9 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Suppliers{% endblock %}
 {% block page_title %}Supplier Details{% endblock %}
+{% block head %}
+<style>
+  /* four narrow tables side by side: tighter cells so ID, name, phone and the delete button fit */
+  .sup-grid table.data th, .sup-grid table.data td { padding-left: .4rem; padding-right: .4rem; }
+  .sup-grid table.data td.row-del { padding-left: 0; }
+  @media (max-width: 700px) { .grid-4.sup-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>
+{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Suppliers</h1></div>
-<div class="grid grid-4">
+<div class="grid grid-4 sup-grid">
   <div class="card"><div class="card-title">Ink <a class="small" href="/suppliers/ink/">View all</a></div><div id="ink"></div></div>
   <div class="card"><div class="card-title">Printers <a class="small" href="/suppliers/printers/">View all</a></div><div id="printers"></div></div>
   <div class="card"><div class="card-title">Paper <a class="small" href="/suppliers/paper/">View all</a></div><div id="paper"></div></div>
@@ -14,14 +22,28 @@
 <script>
 (async function () {
   try {
-    const d = await App.api("/api/suppliers/summary/");
+    let d = await App.api("/api/suppliers/summary/");
     const links = { ink: (r) => "/suppliers/ink/" + r.id + "/", printers: (r) => "/suppliers/printers/" + r.id + "/",
       paper: (r) => "/suppliers/paper/?supplier=" + r.id, materials: (r) => "/suppliers/materials/" + r.id + "/" };
-    Object.keys(links).forEach((k) => App.renderTable(App.$("#" + k), {
-      rows: d[k], scroll: true, empty: "None yet.",
-      columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }],
-      onRowClick: (r) => { window.location = links[k](r); },
-    }));
+    const kinds = {
+      ink: { what: "ink supplier", url: (r) => "/api/suppliers/ink/" + r.id + "/" },
+      printers: { what: "printing provider", url: (r) => "/api/suppliers/printers/" + r.id + "/" },
+      paper: { what: "paper supplier", url: (r) => "/api/suppliers/paper/suppliers/" + r.id + "/",
+        warning: (r) => !r.products_count ? "" : r.products_count === 1 ? "Its paper product will be deleted too."
+          : "All " + r.products_count + " paper products of this supplier will be deleted too." },
+      materials: { what: "material supplier", url: (r) => "/api/suppliers/materials/" + r.id + "/" },
+    };
+    function draw(k) {
+      const del = App.rowDelete(Object.assign({ name: (r) => r.name, id: (r) => r.id, done: reload }, kinds[k]));
+      App.renderTable(App.$("#" + k), {
+        rows: d[k], scroll: true, empty: "None yet.",
+        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, del.column],
+        onRowClick: (r) => { window.location = links[k](r); },
+        onAction: del.onAction,
+      });
+    }
+    async function reload() { d = await App.api("/api/suppliers/summary/"); Object.keys(links).forEach(draw); }
+    Object.keys(links).forEach(draw);
   } catch (err) { App.fail(err); }
 })();
 </script>

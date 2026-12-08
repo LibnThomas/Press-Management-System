@@ -1,3 +1,4 @@
+from django.db.models import Count
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -204,6 +205,7 @@ class SupplierSummaryAPI(APIView):
         return Response({
             "ink": rows(InkSupplier.objects.all()),
             "printers": rows(PrintingProvider.objects.all()),
-            "paper": rows(PaperSupplier.objects.all()),
+            "paper": list(PaperSupplier.objects.annotate(products_count=Count("products"))
+                          .values("id", "name", "phone", "products_count")),
             "materials": rows(MaterialSupplier.objects.all()),
         })

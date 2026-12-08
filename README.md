@@ -32,7 +32,7 @@ Each department lands on its own screen:
 
 | Department    | After login                                       |
 |---------------|---------------------------------------------------|
-| Admin         | Dashboard, all screens, Employees, Settings & Backup |
+| Admin         | Dashboard, all screens, Employees, Settings          |
 | Front Office  | Dashboard and all screens except Employees and Settings |
 | DTP           | DTP Section                                       |
 | Printing      | Printing Section                                  |
@@ -56,6 +56,96 @@ on the dashboard or in buttons that lead to it, and its pages and data can't be 
 (the page says "… is turned off"). The master still sees it, marked **Off**. The list of modules and the addresses
 each one covers is in `core/modules.py`.
 
+## Subscription (renewal date)
+
+`python manage.py migrate` sets the first renewal date from `SUBSCRIPTION_EXPIRES=YYYY-MM-DD` in `.env` (read only
+once, the first time). Left empty, there is no expiry until the master login sets a date.
+
+| When                                   | What happens                                                                 |
+|----------------------------------------|------------------------------------------------------------------------------|
+| On or before the renewal date          | Everything works.                                                            |
+| Up to 15 days after it (cool-off)      | Everything still works; a banner is shown on every page and a warning pop-up once a day. |
+| After the 15 days                      | The system is **locked**: Dashboard, Reports, all print pages, read-only lists (Consult Orders, Quotes, Production Monitor, Invoices, Customers, Suppliers) and the renewal page still open. Adding, changing, deleting, billing, deliveries, production updates and Print Estimate are blocked; their links show a lock and open the renewal pop-up. |
+
+The master login is never locked. The number of cool-off days can be changed with `SUBSCRIPTION_GRACE_DAYS` in `.env`.
+
+The master can hide the Subscription page with **Master → Modules → Subscription**. Then Admins don't see the page and
+can't apply renewal codes (the warnings ask them to contact their system provider); only the master login can renew.
+
+**Renewal codes.** Renewing works with a code instead of an internet address:
+
+1. Every system has an **Installation ID** (e.g. `K7QMA-2XF4R`), shown on its Subscription page and in the
+   renewal pop-up. The client sends you that ID.
+2. On your own system, log in as master, open **Reports & Tools → Subscription → Make a renewal code**, enter the
+   client's Installation ID, pick the new expiry date from the calendar and press **Make code**.
+   (Or from the terminal: `python manage.py make_renewal_code K7QMA-2XF4R 09/12/2029`.)
+3. Send the code (e.g. `ZBGDS-L6W45-KNCV4-CNZTV-TCMZU-Q42HS-SI6U`) to the client. Their Admin pastes it on the
+   Subscription page (or in the **Renew now** pop-up) and presses **Apply code**; the expiry date changes at once.
+
+The code is encrypted and signed with `RENEWAL_SECRET` from `.env`, so the date can't be read from it or changed.
+A code works only on the system it was made for, and only once. **`RENEWAL_SECRET` must be exactly the same on
+your system and on every client's system** — set it once, keep it private, and don't change it (codes made with
+another secret are refused). Make one with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+**Setting the date by hand (master):** the same page has a **Set this system's date by hand** box for the master
+login (a date, or "No expiry"). Every change — install, renewal code or master — is listed in the page's **History**, which only the master login can see.
+
+## Database backups (master)
+
+**Master → Database Backups** shows the backup folder and every backup in it.
+
+- A full database backup is made automatically for **every month** (`monthly/press_backup_2026-12.dump`) and
+  **every year** (`yearly/press_backup_2026.dump`). While the app runs it checks every 15 minutes and makes the
+  backup as soon as a new month / year starts. Both can be switched off on that page.
+- **Back up now** makes an extra one (`manual/…`).
+- **Restore** replaces all business data with the chosen backup. A safety backup of the current data is saved first
+  (`before-restore/…`), and the master login, module switches, subscription date, theme and backup settings are
+  kept as they are.
+- **Download** saves a copy of a backup file on your computer.
+
+The folder is `backups/` inside the project unless you set `BACKUP_DIR` in `.env` or choose another folder on the
+page (a folder outside the project — for example on an external drive or a synced folder — is safer). Backups are
+PostgreSQL dumps made with `pg_dump` and restored with `pg_restore`. If they aren't on the PATH (e.g. Postgres.app),
+set `PG_BIN_DIR` in `.env` to the folder that has them, e.g.
+`PG_BIN_DIR=/Applications/Postgres.app/Contents/Versions/latest/bin`. Without them, backups are saved in the app's
+own JSON format instead, so a backup is never skipped (the page says so).
+
+If the app isn't always running at the start of a month, also run the check from cron (or launchd):
+
+```bash
+# crontab -e   (every day at 10:00)
+0 10 * * * cd ~/Documents/Personal/pressmanagementsystem && .venv/bin/python manage.py run_backups
+```
+
+`python manage.py run_backups` makes only what is due; add `--now` to make one immediately.
+
+## Theme (master)
+
+**Master → Theme** sets the colours of the whole system for every login and the login page
+(Royal Purple, Ocean Blue, Teal, Forest Green, Indigo, Maroon, Sunset Orange, Graphite). Printed invoices,
+work orders and estimates keep the company's own colours.
+
+**My colours** (at the top of the page, above the ready-made themes): pick your own menu colour, main colour and second colour (or type a code like `#1e63c4`). Clicking a
+colour opens a picker with every colour: a rainbow strip, a shade square for lighter / darker / stronger, 144 ready
+colours, the colour code, and a link to the computer's own picker (with its colour dropper). The whole page changes as you pick, so you can try colours before pressing **Use my colours**;
+**Undo preview** goes back. Lighter and darker shades are worked out automatically, and text colours switch
+between light and dark so buttons, links and the menu stay readable even with very light colours.
+
+## Phones and tablets
+
+Every page works on a phone or tablet without sideways scrolling:
+
+- The side menu folds away behind the ☰ button; the top bar, buttons and pop-ups fit the screen.
+- Lists that are wider than the screen (orders, invoices, customers, suppliers, reports, backups…) show one card
+  per row with the column names beside the values. Lists that fit stay as tables, and computers keep the tables.
+- Bill lines on the billing page and the rows of Print Estimate become cards with labelled boxes.
+- The print preview shrinks the A4 page to fit the screen (the printout itself is unchanged).
+- Boxes use 16px text on touch screens so phones don't zoom in when you tap them, and buttons are finger-sized.
+
 ## My profile and passwords
 
 Click your name in the top right corner for **My Profile**, **Edit Profile**, **Change Password** and **Log out**.
@@ -65,7 +155,7 @@ Admin on the Employees page. Every password box has an eye button to show or hid
 
 ## Company images
 
-On **Settings & Backup → Company Images** an Admin can upload the company logo (PNG, JPG, GIF or WebP, up to 2 MB).
+On **Settings → Company Images** an Admin can upload the company logo (PNG, JPG, GIF or WebP, up to 2 MB).
 It replaces the built-in logo everywhere: the side menu, the login screen and the printed work orders, invoices
 and estimates. A separate browser tab icon can be uploaded too; without one, the logo is used.
 **Use original** puts the built-in picture back. The pictures are stored in the database, so they are part of
@@ -77,7 +167,8 @@ Run the tests with `python manage.py test` (needs the DB user to have `CREATEDB`
 
 ```
 config/        settings, page URLs (urls.py) and API URLs (api_urls.py)
-core/          counters, company profile, dashboard, reports, backup/restore, page views, tests
+core/          counters, company profile, dashboard, reports, subscription (subscription.py, renewal_codes.py),
+               database backups (backups.py), themes, master pages, page views, tests
 accounts/      employees and login (Employee <-> Django User, hashed passwords)
 customers/     customer master
 suppliers/     paper (suppliers + products + catalog), ink, printing providers, materials, paper selling prices
@@ -117,7 +208,7 @@ static/        app.css (design system), app.js (API client, tables, pop-up confi
 | user_reg / employee_details       | `/employees/`                    | `/api/employees/` |
 | report_page / invoicereportdate   | `/reports/`                      | `/api/reports/orders/<report>/`, `/api/reports/invoices/` |
 | work_order_print / print_bill     | `/print/work-order/<id>/`, `/print/invoice/<no>/` | server-rendered A4 layouts |
-| Backup / Restore Data             | `/settings/`                     | `GET /api/backup/`, `POST /api/restore/` |
+| Backup / Restore Data             | `/master/backups/` (master login) | `/api/master/backups/`, `/api/master/backups/restore/` |
 | aboutus                           | `/about/`                        | – |
 
 The API is browsable: open any `/api/...` URL in the browser while logged in.
@@ -142,5 +233,5 @@ The API is browsable: open any `/api/...` URL in the browser while logged in.
 - **Normalised data.** Paper suppliers and their products are separate tables. Bills are split into a header (`Invoice`) and lines (`InvoiceItem`).
 - **Dates and amounts use real types.** They are proper date and decimal columns instead of text.
 - **Delivery history is kept.** Every hand-over is logged, not only the running total.
-- **Backup/restore uses JSON.** It replaces SQL Server `BACKUP DATABASE`, so it works on any host.
+- **Backups are PostgreSQL dumps.** SQL Server `BACKUP DATABASE` is replaced by monthly / yearly `pg_dump` files that only the master login can restore (see *Database backups*).
 - **Editable company details.** The name, GSTIN and bank details printed on invoices are edited in Settings instead of being hard-coded.

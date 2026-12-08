@@ -7,7 +7,7 @@
   .about { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 1.25rem; }
   .about-hero { position: relative; overflow: hidden; border-radius: 18px; color: #fff; padding: 2.4rem 2.6rem;
     background: radial-gradient(circle at 85% 20%, rgba(255, 255, 255, .16), transparent 45%),
-                linear-gradient(135deg, #3b0f4f 0%, #6a1b9a 55%, #c2185b 100%);
+                linear-gradient(135deg, var(--side-1) 0%, var(--primary-700) 55%, var(--accent) 100%);
     box-shadow: 0 18px 40px rgba(74, 20, 99, .28); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2rem; align-items: center; }
   .about-hero .logos { display: flex; align-items: center; }
   .about-hero .logos img { width: 104px; height: 104px; border-radius: 50%; object-fit: contain; background: #fff; padding: 8px;
@@ -41,7 +41,7 @@
   .modules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; }
   .module { border: 1px solid var(--border); border-radius: 14px; padding: 1rem; background: #fff; }
   .module .mi { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: .6rem;
-    background: linear-gradient(135deg, var(--primary-50), #fde7f1); color: var(--primary-700); }
+    background: linear-gradient(135deg, var(--primary-50), var(--select-row)); color: var(--primary-700); }
   .module strong { display: block; margin-bottom: .2rem; }
   .module span { font-size: .84rem; color: var(--muted); line-height: 1.45; }
 

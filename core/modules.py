@@ -77,8 +77,10 @@ MODULES = [
      [{"path": "/reports/"}], [{"path": "/api/reports/"}]),
     ("employees", "Employees", "Reports & Tools",
      [{"path": "/employees/"}], [{"path": "/api/employees/"}]),
-    ("settings", "Settings & Backup", "Reports & Tools",
-     [{"path": "/settings/"}], [{"path": "/api/company/"}, {"path": "/api/backup/"}, {"path": "/api/restore/"}]),
+    ("settings", "Settings", "Reports & Tools",
+     [{"path": "/settings/"}], [{"path": "/api/company/"}]),
+    ("subscription", "Subscription", "Reports & Tools",
+     [{"path": "/subscription/"}], [{"path": "/api/subscription/"}]),
     ("about", "About Us", "Reports & Tools", [{"path": "/about/"}], []),
 ]
 

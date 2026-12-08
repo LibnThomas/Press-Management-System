@@ -1,11 +1,14 @@
 {% load static %}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{{ theme|default:'purple' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="format-detection" content="telephone=no">
   <title>{% block title %}Press Management{% endblock %} · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=6">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=11">
+  {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -63,13 +66,16 @@
         <a href="/reports/"><svg class="ico" width="18" height="18"><use href="#i-chart"/></svg>Reports</a>
         {% if is_admin_role %}
         <a href="/employees/"><svg class="ico" width="18" height="18"><use href="#i-users"/></svg>Employees</a>
-        <a href="/settings/"><svg class="ico" width="18" height="18"><use href="#i-settings"/></svg>Settings &amp; Backup</a>
+        <a href="/settings/"><svg class="ico" width="18" height="18"><use href="#i-settings"/></svg>Settings</a>
+        <a href="/subscription/"><svg class="ico" width="18" height="18"><use href="#i-shield"/></svg>Subscription</a>
         {% endif %}
         <a href="/about/"><svg class="ico" width="18" height="18"><use href="#i-info"/></svg>About Us</a>
       </div>
       {% if is_master %}
       <div class="nav-group"><div class="label">Master</div>
         <a href="/master/modules/"><svg class="ico" width="18" height="18"><use href="#i-settings"/></svg>Modules</a>
+        <a href="/master/backups/"><svg class="ico" width="18" height="18"><use href="#i-database"/></svg>Database Backups</a>
+        <a href="/master/theme/"><svg class="ico" width="18" height="18"><use href="#i-palette"/></svg>Theme</a>
       </div>
       {% endif %}
       {% else %}
@@ -106,13 +112,31 @@
         </div>
       </div>
     </header>
+    {% if subscription.status == "grace" or subscription.status == "locked" %}
+    <div class="sub-banner {{ subscription.status }}" role="status">
+      <svg class="ico sub-ico" width="20" height="20"><use href="{% if subscription.status == 'locked' %}#i-lock{% else %}#i-alert{% endif %}"/></svg>
+      <div class="sub-text">
+        {% if subscription.status == "grace" %}
+        <strong>Subscription expired on {{ subscription.expires_display }}.</strong>
+        {{ subscription.grace_days_left }} day{{ subscription.grace_days_left|pluralize }} left before the system is locked on {{ subscription.lock_display }}.
+        {% else %}
+        <strong>Subscription expired on {{ subscription.expires_display }} &mdash; the system is locked.</strong>
+        Reports, lists and printing still work; adding or changing anything needs a renewal.
+        {% endif %}
+        {% if subscription.is_master %}<span class="muted">(The master login itself is never locked.)</span>
+        {% elif not subscription.can_renew %}{{ subscription.contact }}{% endif %}
+      </div>
+      {% if subscription.can_renew %}<button type="button" class="btn {% if subscription.status == 'locked' %}danger{% endif %}" data-renew>Renew now</button>{% endif %}
+    </div>
+    {% endif %}
     <main class="content">
       {% block content %}{% endblock %}
     </main>
   </div>
 </div>
 {{ modules_off|json_script:"modules-off" }}
-<script src="{% static 'js/app.js' %}?v=5"></script>
+{{ subscription|json_script:"subscription-state" }}
+<script src="{% static 'js/app.js' %}?v=10"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

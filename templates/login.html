@@ -1,11 +1,14 @@
 {% load static %}<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="{{ theme|default:'purple' }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="format-detection" content="telephone=no">
   <title>Login · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=6">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=11">
+  {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
 </head>
 <body>
 <div class="login-page">
@@ -26,7 +29,7 @@
     <p class="muted small center mt-2 mb-0">Press Management System</p>
   </form>
 </div>
-<script src="{% static 'js/app.js' %}?v=5"></script>
+<script src="{% static 'js/app.js' %}?v=10"></script>
 <script>
 (function () {
   const form = App.$("#login-form");

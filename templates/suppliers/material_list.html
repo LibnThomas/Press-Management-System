@@ -14,10 +14,12 @@
   async function load() {
     try {
       const rows = await App.api("/api/suppliers/materials/?search=" + encodeURIComponent(App.$("#search").value));
+      const del = App.rowDelete({ what: "material supplier", name: (r) => r.name, id: (r) => r.id,
+        url: (r) => "/api/suppliers/materials/" + r.id + "/", done: load });
       App.renderTable(App.$("#table"), {
-        rows, empty: "No material suppliers found.",
+        rows, empty: "No material suppliers found.", onAction: del.onAction,
         columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "product_name", label: "Product Name" },
-          { key: "unit", label: "Unit" }, { label: "Rate", num: true, render: (r) => App.money(r.rate) }],
+          { key: "unit", label: "Unit" }, { label: "Rate", num: true, render: (r) => App.money(r.rate) }, del.column],
         onRowClick: (r) => { window.location = "/suppliers/materials/" + r.id + "/"; },
       });
     } catch (err) { App.fail(err); }

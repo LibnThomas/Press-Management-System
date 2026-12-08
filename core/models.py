@@ -65,7 +65,7 @@ class CompanyProfile(models.Model):
         max_length=200, default="One-stop Service Providers in Multi Colour Offset Printing"
     )
     invoice_slogan = models.CharField(max_length=100, default="Quality | Timing | Low price")
-    # pictures uploaded on the Settings & Backup page (empty = the built-in pictures are used)
+    # pictures uploaded on the Settings page (empty = the built-in pictures are used)
     logo = models.BinaryField(null=True, blank=True, editable=False)
     logo_type = models.CharField(max_length=30, blank=True, default="")
     icon = models.BinaryField(null=True, blank=True, editable=False)
@@ -120,3 +120,95 @@ class ModuleSetting(models.Model):
 
     def __str__(self):
         return f"{self.key}: {'on' if self.enabled else 'off'}"
+
+
+class SystemConfig(models.Model):
+    """Settings that belong to this installation (only the master login changes them).
+
+    One row only. Kept as it is when a database backup is restored.
+    """
+
+    theme = models.CharField(max_length=30, default="purple")
+    # the master's own colours, used when theme == "custom" (#rrggbb)
+    custom_sidebar = models.CharField(max_length=7, default="#4a1463")
+    custom_primary = models.CharField(max_length=7, default="#8e24aa")
+    custom_accent = models.CharField(max_length=7, default="#d81b60")
+    # identifies this system for renewal codes (made once, shown on the Subscription page)
+    install_id = models.CharField(max_length=20, blank=True, default="")
+    backup_dir = models.CharField(max_length=500, blank=True, default="",
+                                  help_text="Folder for the monthly / yearly database backups (empty = default).")
+    monthly_backups = models.BooleanField(default=True)
+    yearly_backups = models.BooleanField(default=True)
+    last_backup_at = models.DateTimeField(null=True, blank=True)
+    last_backup_file = models.CharField(max_length=500, blank=True, default="")
+    last_backup_error = models.TextField(blank=True, default="")
+
+    class Meta:
+        verbose_name = "system settings"
+        verbose_name_plural = "system settings"
+
+    def __str__(self):
+        return "System settings"
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.filter(pk=1).first()
+        if obj is None:
+            obj, _ = cls.objects.get_or_create(pk=1)
+        if not obj.install_id:
+            from .renewal_codes import new_install_id
+            obj.install_id = new_install_id()
+            obj.save(update_fields=["install_id"])
+        return obj
+
+
+class Subscription(models.Model):
+    """Renewal (expiry) date of this installation. One row only.
+
+    Empty date = no expiry. After the date passes there are SUBSCRIPTION_GRACE_DAYS days of
+    warnings (cool-off); after that the system is locked except for reports, printing,
+    read-only lists and the renewal page (see core/subscription.py).
+    """
+
+    expires_on = models.DateField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "subscription"
+        verbose_name_plural = "subscription"
+
+    def __str__(self):
+        return f"Subscription till {self.expires_on or 'no expiry'}"
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.filter(pk=1).first()
+        if obj is None:
+            obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class SubscriptionLog(models.Model):
+    """Every change of the renewal date: who, how and when."""
+
+    SOURCES = [
+        ("install", "Install (.env)"),
+        ("code", "Renewal code"),
+        ("master", "Master login"),
+        ("api", "Renewal API"),  # earlier way of renewing, kept for old history lines
+    ]
+
+    changed_at = models.DateTimeField(auto_now_add=True)
+    username = models.CharField(max_length=150, blank=True, default="")
+    source = models.CharField(max_length=10, choices=SOURCES)
+    old_date = models.DateField(null=True, blank=True)
+    new_date = models.DateField(null=True, blank=True)
+    url = models.CharField(max_length=1000, blank=True, default="")
+    code = models.CharField(max_length=40, blank=True, default="", db_index=True)  # a renewal code works once
+    note = models.CharField(max_length=255, blank=True, default="")
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+
+    def __str__(self):
+        return f"{self.changed_at:%Y-%m-%d} {self.source}: {self.old_date} -> {self.new_date}"

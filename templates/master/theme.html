@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+{% block title %}Theme{% endblock %}
+{% block page_title %}Theme{% endblock %}
+{% block head %}
+<style>
+  .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; }
+  .theme-card { background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius); padding: .7rem; cursor: pointer;
+    text-align: left; font: inherit; color: inherit; transition: border-color .15s, box-shadow .15s, transform .15s; }
+  .theme-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+  .theme-card:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--primary-ring); }
+  .theme-card.current { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+  .mock { display: flex; height: 118px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #f4f5fa; }
+  .mock .side { width: 30%; padding: 8px 6px; display: flex; flex-direction: column; gap: 5px; }
+  .mock .side i { display: block; height: 6px; border-radius: 3px; background: rgba(255,255,255,.35); }
+  .mock .side i.on { background: rgba(255,255,255,.75); }
+  .mock .side.light i { background: rgba(0,0,0,.16); }
+  .mock .side.light i.on { background: rgba(0,0,0,.4); }
+  .mock .body { flex: 1; display: flex; flex-direction: column; }
+  .mock .top { height: 16px; background: #fff; border-bottom: 1px solid #e3e5ee; }
+  .mock .page { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .mock .row { height: 7px; border-radius: 3px; background: #e3e5ee; }
+  .mock .row.short { width: 60%; }
+  .mock .btns { display: flex; gap: 5px; margin-top: auto; }
+  .mock .btns span { height: 14px; width: 42px; border-radius: 4px; }
+  .theme-name { display: flex; align-items: center; justify-content: space-between; margin-top: .6rem; font-weight: 650; }
+  .theme-name .tick { font-size: .75rem; font-weight: 700; color: var(--primary-700); background: var(--primary-50); border-radius: 99px; padding: .1rem .55rem; }
+  .swatches { display: flex; gap: 5px; margin-top: .35rem; align-items: center; }
+  .swatches span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.1); }
+  .swatches em { font-style: normal; font-size: .76rem; color: var(--muted); margin-left: .3rem; }
+
+  .own { margin-bottom: 1.5rem; }
+  .own .tick { font-size: .72rem; font-weight: 700; color: var(--primary-700); background: var(--primary-50); border-radius: 99px; padding: .1rem .55rem; margin-left: .4rem; vertical-align: 2px; }
+  .own [hidden] { display: none !important; }
+  .section-title { font-size: 1.05rem; margin: 0 0 .75rem; }
+  .own-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 1.25rem; align-items: start; }
+  @media (max-width: 900px) { .own-grid { grid-template-columns: minmax(0, 1fr); } }
+  .colour-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 120px; gap: .8rem; align-items: center; padding: .6rem 0; border-bottom: 1px solid var(--border); }
+  .colour-row + .colour-row + .colour-row { border-bottom: 0; }
+  .colour-row { position: relative; }
+  .colour-row input.sys-picker { position: absolute; left: 0; top: 50%; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
+  .swatch-btn { width: 52px; height: 40px; padding: 3px; border: 1px solid #cfd3df; border-radius: 8px; background: #fff; cursor: pointer; }
+  .swatch-btn span { display: block; width: 100%; height: 100%; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .swatch-btn[aria-expanded="true"], .swatch-btn:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+
+  /* colour picker: full spectrum (shade square + rainbow) and a palette of ready colours */
+  .cp { position: absolute; z-index: 20; left: 0; top: calc(100% + 4px); width: min(392px, calc(100vw - 2rem)); background: #fff;
+    border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 40px rgba(20, 20, 50, .18); padding: .8rem; }
+  .cp[hidden] { display: none; }
+  @media (max-width: 640px) {
+    .cp { width: 100%; padding: .7rem; }
+    .cp-side { width: 92px; }
+    .cp-palette { gap: 2px; }
+    .colour-row { grid-template-columns: 52px minmax(0, 1fr); }
+    .colour-row input.hex { grid-column: 2; }
+  }
+  .cp-top { display: flex; gap: .7rem; }
+  .cp-sv { position: relative; flex: 1; height: 150px; border-radius: 8px; cursor: crosshair; touch-action: none; outline: none;
+    background-image: linear-gradient(to top, #000, rgba(0,0,0,0)), linear-gradient(to right, #fff, rgba(255,255,255,0)); }
+  .cp-sv:focus-visible, .cp-hue:focus-visible { box-shadow: 0 0 0 3px var(--primary-ring); }
+  .cp-dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid #fff;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.45), 0 2px 4px rgba(0,0,0,.3); pointer-events: none; }
+  .cp-side { width: 104px; display: flex; flex-direction: column; gap: .45rem; }
+  .cp-now { height: 58px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
+  .cp-side input { font-family: ui-monospace, Menlo, Consolas, monospace; padding: .35rem .45rem; font-size: .85rem; }
+  .cp-rgb { font-size: .72rem; color: var(--muted); line-height: 1.35; }
+  .cp-hue { position: relative; height: 16px; margin: .75rem 0 .2rem; border-radius: 99px; cursor: pointer; touch-action: none; outline: none;
+    background: linear-gradient(to right, #f00 0%, #ff0 16.66%, #0f0 33.33%, #0ff 50%, #00f 66.66%, #f0f 83.33%, #f00 100%); }
+  .cp-hue .cp-dot { top: 50%; }
+  .cp-label { font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: .7rem 0 .35rem; }
+  .cp-palette { display: grid; grid-template-columns: repeat(18, 1fr); gap: 3px; }
+  .cp-palette button { aspect-ratio: 1; width: 100%; padding: 0; border: 0; border-radius: 3px; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+  .cp-palette button:hover, .cp-palette button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; position: relative; z-index: 1; }
+  .cp-palette button.on { outline: 2px solid var(--text); outline-offset: 1px; }
+  .cp-actions { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-top: .8rem; }
+  .cp-actions .btn { padding: .35rem .8rem; font-size: .82rem; }
+  .colour-row .name { font-weight: 600; }
+  .colour-row .muted { font-size: .82rem; }
+  .colour-row input.hex { font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: lowercase; }
+  .colour-row input.hex.bad { border-color: var(--danger); }
+  .preview { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--bg); }
+  .preview .pv { display: flex; min-height: 190px; }
+  .preview .pv-side { width: 38%; padding: .7rem .5rem; background: linear-gradient(180deg, var(--side-1), var(--side-2) 60%, var(--side-3)); color: var(--side-text); font-size: .78rem; }
+  .preview .pv-side b { display: block; color: var(--side-strong); margin-bottom: .5rem; font-size: .8rem; }
+  .preview .pv-side span { display: block; padding: .3rem .45rem; border-radius: 6px; margin-bottom: .2rem; }
+  .preview .pv-side span.on { background: var(--side-active); color: var(--side-strong); font-weight: 600; }
+  .preview .pv-main { flex: 1; padding: .7rem; display: flex; flex-direction: column; gap: .5rem; font-size: .8rem; }
+  .preview .pv-main strong { color: var(--primary-700); }
+  .preview .pv-main a { color: var(--primary-600); }
+  .preview .pv-main .chip { align-self: flex-start; background: var(--primary-50); color: var(--primary-700); border-radius: 99px; padding: .05rem .5rem; font-weight: 700; font-size: .72rem; }
+  .preview .pv-main .acc { align-self: flex-start; color: var(--accent); font-weight: 700; }
+  .preview .pv-main .btn { align-self: flex-start; padding: .3rem .75rem; font-size: .8rem; margin-top: auto; }
+  .own .hint-line { font-size: .82rem; color: var(--muted); margin-top: .5rem; min-height: 1.2em; }
+  .own .hint-line.on { color: var(--warning); font-weight: 600; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Theme</h1>
+    <div class="muted">Choose the colours of the system. The theme you pick is used for every login and on the login page. Printed invoices, work orders and estimates keep the company's own colours.</div></div>
+</div>
+<form class="card own" id="own" novalidate>
+  <div class="card-title"><span>My colours <span class="tick" id="own-tag" hidden>In use</span></span>
+    <span class="sub">pick any three colours; the lighter and darker shades are worked out for you</span></div>
+  <div class="own-grid">
+    <div>
+      <div class="colour-row">
+        <input type="color" id="c-sidebar" class="sys-picker" data-key="sidebar" tabindex="-1" aria-hidden="true">
+        <button type="button" class="swatch-btn" data-for="c-sidebar" aria-label="Pick the menu colour" aria-expanded="false" aria-controls="cp"><span></span></button>
+        <div><div class="name">Menu colour</div><div class="muted">the side menu</div></div>
+        <input class="hex" data-for="c-sidebar" maxlength="7" spellcheck="false" aria-label="Menu colour code">
+      </div>
+      <div class="colour-row">
+        <input type="color" id="c-primary" class="sys-picker" data-key="primary" tabindex="-1" aria-hidden="true">
+        <button type="button" class="swatch-btn" data-for="c-primary" aria-label="Pick the main colour" aria-expanded="false" aria-controls="cp"><span></span></button>
+        <div><div class="name">Main colour</div><div class="muted">buttons, links, headings, switches</div></div>
+        <input class="hex" data-for="c-primary" maxlength="7" spellcheck="false" aria-label="Main colour code">
+      </div>
+      <div class="colour-row">
+        <input type="color" id="c-accent" class="sys-picker" data-key="accent" tabindex="-1" aria-hidden="true">
+        <button type="button" class="swatch-btn" data-for="c-accent" aria-label="Pick the second colour" aria-expanded="false" aria-controls="cp"><span></span></button>
+        <div><div class="name">Second colour</div><div class="muted">highlights and badges</div></div>
+        <input class="hex" data-for="c-accent" maxlength="7" spellcheck="false" aria-label="Second colour code">
+      </div>
+      <div class="cp" id="cp" hidden role="dialog" aria-label="Colour picker">
+        <div class="cp-top">
+          <div class="cp-sv" id="cp-sv" tabindex="0" aria-label="Shade: move left/right for strength, up/down for brightness"><div class="cp-dot" id="cp-sv-dot"></div></div>
+          <div class="cp-side">
+            <div class="cp-now" id="cp-now"></div>
+            <input id="cp-hex" maxlength="7" spellcheck="false" aria-label="Colour code">
+            <div class="cp-rgb" id="cp-rgb"></div>
+          </div>
+        </div>
+        <div class="cp-hue" id="cp-hue" tabindex="0" aria-label="Colour: move left/right"><div class="cp-dot" id="cp-hue-dot"></div></div>
+        <div class="cp-label">Ready colours</div>
+        <div class="cp-palette" id="cp-palette"></div>
+        <div class="cp-actions">
+          <button type="button" class="btn ghost" id="cp-system" title="Open your computer's own colour picker (has a colour dropper)">Computer's picker…</button>
+          <button type="button" class="btn" id="cp-done">Done</button>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="preview" id="preview" aria-hidden="true">
+        <div class="pv">
+          <div class="pv-side"><b>{{ company.name|truncatechars:22 }}</b><span class="on">Dashboard</span><span>Customers</span><span>New Order</span><span>Invoices</span></div>
+          <div class="pv-main"><strong>Card title</strong><span>Some text with a <a href="#">link</a>.</span>
+            <span class="chip">Badge</span><span class="acc">Second colour</span><span class="btn">Button</span></div>
+        </div>
+      </div>
+      <div class="hint-line" id="hint">Change a colour to see the whole page in it before you save.</div>
+    </div>
+  </div>
+  <div class="form-actions">
+    <button type="button" class="btn secondary" id="undo" hidden>Undo preview</button>
+    <button type="submit" class="btn" id="use-own">Use my colours</button>
+  </div>
+</form>
+
+<h2 class="section-title">Ready-made themes</h2>
+<div class="themes" id="themes"><div class="card muted">Loading…</div></div>
+
+
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const box = App.$("#themes"), root = document.documentElement;
+  const startTheme = root.dataset.theme;
+  let data = null, previewVars = null;
+
+  function card(t, on, own) {
+    const light = own && lightColour(t.sidebar);
+    return '<button type="button" class="theme-card' + (on ? " current" : "") + '" data-key="' + App.esc(t.key) + '" aria-pressed="' + on + '">' +
+      '<div class="mock"><div class="side' + (light ? " light" : "") + '" style="background:' + App.esc(t.sidebar) + '"><i class="on"></i><i></i><i></i><i></i><i></i></div>' +
+      '<div class="body"><div class="top"></div><div class="page"><div class="row"></div><div class="row short"></div><div class="row"></div>' +
+      '<div class="btns"><span style="background:' + App.esc(t.primary) + '"></span><span style="background:' + App.esc(t.accent) + ';width:28px"></span></div></div></div></div>' +
+      '<div class="theme-name"><span>' + App.esc(t.name) + "</span>" + (on ? '<span class="tick">In use</span>' : "") + "</div>" +
+      '<div class="swatches"><span style="background:' + App.esc(t.sidebar) + '"></span><span style="background:' + App.esc(t.primary) + '"></span><span style="background:' + App.esc(t.accent) + '"></span>' +
+      (own ? "<em>your own</em>" : "") + "</div></button>";
+  }
+  function lightColour(hex) {
+    const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    return (0.299 * r + 0.587 * g + 0.114 * b) > 170;
+  }
+  function draw(r) {
+    data = r;
+    box.innerHTML = r.themes.map((t) => card(t, t.key === r.theme, false)).join("");
+    App.$("#own-tag").hidden = r.theme !== "custom";
+    if (!previewVars) showOwn(r.custom);
+    ["sidebar", "primary", "accent"].forEach((k) => {
+      const picker = App.$("#c-" + k);
+      if (!picker.dataset.touched) { picker.value = r.custom[k]; App.$('input.hex[data-for="c-' + k + '"]').value = r.custom[k]; }
+    });
+    paint();
+  }
+
+  // ---- ready-made themes (and "My colours" with the saved colours)
+  box.addEventListener("click", async (e) => {
+    const c = e.target.closest(".theme-card");
+    if (!c || c.classList.contains("current")) return;
+    clearPreview();
+    const old = root.dataset.theme;
+    if (c.dataset.key === "custom") { App.$("#own").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    root.dataset.theme = c.dataset.key;
+    try {
+      const r = await App.api("/api/master/theme/", { method: "POST", data: { theme: c.dataset.key } });
+      if (c.dataset.key === "custom") { window.location.reload(); return; }  // load the saved colours into the page
+      draw(r); App.ok(r.detail);
+    } catch (err) { root.dataset.theme = old; App.fail(err); }
+  });
+
+  // ---- my colours: try them on the whole page, then save
+  function colours() {
+    const out = {};
+    ["sidebar", "primary", "accent"].forEach((k) => { out[k] = App.$("#c-" + k).value; });
+    return out;
+  }
+  function setVars(el, vars) { Object.entries(vars).forEach(([k, v]) => el.style.setProperty(k, v)); }
+  async function showOwn(c) {
+    try { const r = await App.api("/api/master/theme/preview/", { method: "POST", data: { colors: c } }); setVars(App.$("#preview"), r.vars); }
+    catch (err) { /* the small preview just keeps the page colours */ }
+  }
+  function clearPreview() {
+    if (!previewVars) return;
+    Object.keys(previewVars).forEach((k) => root.style.removeProperty(k));
+    previewVars = null;
+    App.$("#undo").hidden = true;
+    const h = App.$("#hint"); h.className = "hint-line"; h.textContent = "Change a colour to see the whole page in it before you save.";
+  }
+  const preview = App.debounce(async () => {
+    try {
+      const r = await App.api("/api/master/theme/preview/", { method: "POST", data: { colors: colours() } });
+      if (previewVars) Object.keys(previewVars).forEach((k) => root.style.removeProperty(k));
+      previewVars = r.vars;
+      setVars(root, r.vars);
+      setVars(App.$("#preview"), r.vars);
+      App.$("#undo").hidden = false;
+      const h = App.$("#hint"); h.className = "hint-line on"; h.textContent = "Previewing - not saved yet. Press “Use my colours” to keep them.";
+    } catch (err) { App.fail(err); }
+  }, 120);
+  function paint() {
+    App.$$(".swatch-btn").forEach((b) => { App.$("span", b).style.background = App.$("#" + b.dataset.for).value; });
+  }
+  App.$$('input[type="color"]').forEach((picker) => {
+    const hex = App.$('input.hex[data-for="' + picker.id + '"]');
+    picker.addEventListener("input", () => { picker.dataset.touched = "1"; hex.value = picker.value; hex.classList.remove("bad"); paint(); preview(); });
+  });
+
+  // ---- colour picker with every colour: shade square + rainbow strip + palette
+  const cp = App.$("#cp"), sv = App.$("#cp-sv"), hue = App.$("#cp-hue"), cpHex = App.$("#cp-hex");
+  let target = null, hsv = { h: 0, s: 1, v: 1 };
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const toHex = (rgb) => "#" + rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("");
+  const fromHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  function hsvToRgb(h, s, v) {
+    const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return [f(5), f(3), f(1)].map((x) => x * 255);
+  }
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    let h = 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return { h: (h * 60 + 360) % 360, s: max ? d / max : 0, v: max };
+  }
+  function hslHex(h, s, l) {
+    s /= 100; l /= 100;
+    const f = (n) => { const k = (n + h / 30) % 12; return (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))) * 255; };
+    return toHex([f(0), f(8), f(4)]);
+  }
+  // palette: 18 colours round the colour wheel x 7 shades, plus greys from black to white
+  const palette = [];
+  [22, 32, 42, 52, 62, 74, 86].forEach((l) => { for (let i = 0; i < 18; i++) palette.push(hslHex(i * 20, l > 80 ? 70 : 78, l)); });
+  for (let i = 0; i < 18; i++) palette.push(toHex([0, 0, 0].map(() => Math.round(i * 255 / 17))));
+  App.$("#cp-palette").innerHTML = palette.map((c) => '<button type="button" data-c="' + c + '" style="background:' + c + '" title="' + c + '" aria-label="' + c + '"></button>').join("");
+
+  function show(fromTyping) {
+    const hex = toHex(hsvToRgb(hsv.h, hsv.s, hsv.v));
+    sv.style.backgroundColor = toHex(hsvToRgb(hsv.h, 1, 1));
+    App.$("#cp-sv-dot").style.left = (hsv.s * 100) + "%";
+    App.$("#cp-sv-dot").style.top = ((1 - hsv.v) * 100) + "%";
+    App.$("#cp-hue-dot").style.left = (hsv.h / 360 * 100) + "%";
+    App.$("#cp-hue-dot").style.background = toHex(hsvToRgb(hsv.h, 1, 1));
+    App.$("#cp-now").style.background = hex;
+    const rgb = fromHex(hex);
+    App.$("#cp-rgb").innerHTML = "R " + rgb[0] + " &middot; G " + rgb[1] + " &middot; B " + rgb[2];
+    if (!fromTyping) { cpHex.value = hex; cpHex.classList.remove("bad"); }
+    App.$$("#cp-palette button").forEach((b) => b.classList.toggle("on", b.dataset.c === hex));
+    return hex;
+  }
+  function apply(fromTyping) {
+    const hex = show(fromTyping);
+    if (target && target.value !== hex) { target.value = hex; target.dispatchEvent(new Event("input", { bubbles: true })); }
+  }
+  function openFor(btn) {
+    const input = App.$("#" + btn.dataset.for);
+    if (target === input && !cp.hidden) { closePicker(); return; }
+    target = input;
+    btn.closest(".colour-row").appendChild(cp);
+    App.$$(".swatch-btn").forEach((b) => b.setAttribute("aria-expanded", String(b === btn)));
+    const rgb = fromHex(input.value || "#000000");
+    hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+    cp.hidden = false;
+    show(false);
+    cp.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    sv.focus({ preventScroll: true });
+  }
+  function closePicker() {
+    if (cp.hidden) return;
+    cp.hidden = true;
+    const btn = App.$('.swatch-btn[aria-expanded="true"]');
+    App.$$(".swatch-btn").forEach((b) => b.setAttribute("aria-expanded", "false"));
+    if (btn) btn.focus({ preventScroll: true });
+    target = null;
+  }
+  function drag(el, move) {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); el.focus({ preventScroll: true }); el.setPointerCapture(e.pointerId); move(e);
+      const onMove = (ev) => move(ev);
+      const onUp = () => { el.removeEventListener("pointermove", onMove); el.removeEventListener("pointerup", onUp); el.removeEventListener("pointercancel", onUp); };
+      el.addEventListener("pointermove", onMove); el.addEventListener("pointerup", onUp); el.addEventListener("pointercancel", onUp);
+    });
+  }
+  drag(sv, (e) => {
+    const r = sv.getBoundingClientRect();
+    hsv.s = clamp((e.clientX - r.left) / r.width, 0, 1); hsv.v = 1 - clamp((e.clientY - r.top) / r.height, 0, 1); apply();
+  });
+  drag(hue, (e) => { const r = hue.getBoundingClientRect(); hsv.h = clamp((e.clientX - r.left) / r.width, 0, 0.9999) * 360; apply(); });
+  sv.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 0.1 : 0.02, k = { ArrowLeft: ["s", -step], ArrowRight: ["s", step], ArrowUp: ["v", step], ArrowDown: ["v", -step] }[e.key];
+    if (!k) return; e.preventDefault(); hsv[k[0]] = clamp(hsv[k[0]] + k[1], 0, 1); apply();
+  });
+  hue.addEventListener("keydown", (e) => {
+    const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (!d) return; e.preventDefault(); hsv.h = (hsv.h + d * (e.shiftKey ? 15 : 3) + 360) % 360; apply();
+  });
+  App.$("#cp-palette").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-c]"); if (!b) return;
+    const rgb = fromHex(b.dataset.c); hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]); apply();
+  });
+  cpHex.addEventListener("input", () => {
+    let v = cpHex.value.trim().toLowerCase();
+    if (/^[0-9a-f]{6}$/.test(v)) v = "#" + v;
+    const ok = /^#[0-9a-f]{6}$/.test(v);
+    cpHex.classList.toggle("bad", !ok && v.length >= 6);
+    if (ok) { const rgb = fromHex(v); hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]); apply(true); }
+  });
+  App.$("#cp-system").addEventListener("click", () => {
+    const input = target;
+    if (!input) return;
+    try { if (input.showPicker) input.showPicker(); else input.click(); } catch (e) { input.click(); }
+  });
+  App.$("#cp-done").addEventListener("click", closePicker);
+  App.$$(".swatch-btn").forEach((b) => b.addEventListener("click", () => openFor(b)));
+  document.addEventListener("pointerdown", (e) => { if (!cp.hidden && !cp.contains(e.target) && !e.target.closest(".swatch-btn")) closePicker(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePicker(); });
+  // the computer's own picker changes the colour too: keep the open picker in step
+  App.$$("input.sys-picker").forEach((i) => i.addEventListener("input", () => {
+    if (target === i && !cp.hidden) { const rgb = fromHex(i.value); hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]); show(false); }
+  }));
+  App.$$("input.hex").forEach((hex) => {
+    const picker = App.$("#" + hex.dataset.for);
+    hex.addEventListener("input", () => {
+      let v = hex.value.trim().toLowerCase();
+      if (/^[0-9a-f]{6}$/.test(v)) v = "#" + v;
+      const ok = /^#[0-9a-f]{6}$/.test(v);
+      hex.classList.toggle("bad", !ok && v.length >= 6);
+      if (ok) { picker.value = v; picker.dataset.touched = "1"; paint(); preview(); }
+    });
+  });
+  App.$("#undo").addEventListener("click", () => {
+    clearPreview();
+    ["sidebar", "primary", "accent"].forEach((k) => {
+      const p = App.$("#c-" + k); delete p.dataset.touched; p.value = data.custom[k]; paint();
+      const h = App.$('input.hex[data-for="c-' + k + '"]'); h.value = data.custom[k]; h.classList.remove("bad");
+    });
+    root.dataset.theme = startTheme;
+    showOwn(data.custom);
+  });
+  App.$("#own").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$("#use-own");
+    App.busy(btn, true);
+    try {
+      const r = await App.api("/api/master/theme/", { method: "POST", data: { theme: "custom", colors: colours() } });
+      App.ok(r.detail);
+      setTimeout(() => window.location.reload(), 700);  // load the saved colours into the page
+    } catch (err) { App.fail(err); App.busy(btn, false); }
+  });
+  App.api("/api/master/theme/").then(draw).catch(App.fail);
+})();
+</script>
+{% endblock %}

@@ -24,15 +24,13 @@
   let rows = [];
   async function load() {
     rows = await App.api("/api/suppliers/paper-prices/");
+    const del = App.rowDelete({ what: "paper price", name: (r) => r.paper, url: (r) => "/api/suppliers/paper-prices/" + r.id + "/",
+      warning: () => "The Print Estimate calculator will no longer have a price for this paper.", done: () => load().catch(App.fail) });
     App.renderTable(App.$("#table"), {
       rows, empty: "No paper prices yet.",
-      columns: [{ key: "paper", label: "Paper" }, { label: "Rate", num: true, render: (r) => App.money(r.rate) },
-        { label: "", render: () => '<div class="row-actions"><button class="btn sm danger" data-action="del">Delete</button></div>' }],
+      columns: [{ key: "paper", label: "Paper" }, { label: "Rate", num: true, render: (r) => App.money(r.rate) }, del.column],
       onRowClick: (r) => App.fillForm(form, { paper: r.paper, rate: r.rate }),
-      onAction: async (a, r) => {
-        if (!(await App.confirmBox("Do you want to delete " + r.paper + " from the list?", { danger: true, okText: "Delete" }))) return;
-        try { const res = await App.api("/api/suppliers/paper-prices/" + r.id + "/", { method: "DELETE" }); App.ok(res.detail); load(); } catch (err) { App.fail(err); }
-      },
+      onAction: del.onAction,
     });
   }
   form.elements["paper"].addEventListener("change", () => {

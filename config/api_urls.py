@@ -6,6 +6,7 @@ from accounts import profile_api
 from billing import api as billing
 from core import api as core
 from core import master_api
+from core import system_api
 from customers import api as customers
 from orders import api as orders
 from suppliers import api as suppliers
@@ -19,6 +20,16 @@ urlpatterns = [
     path("profile/password/", profile_api.ChangePasswordAPI.as_view(), name="api-profile-password"),
     # master login only: module on / off switches
     path("master/modules/", master_api.ModulesAPI.as_view(), name="api-master-modules"),
+    path("master/backups/", system_api.BackupsAPI.as_view(), name="api-master-backups"),
+    path("master/backups/restore/", system_api.BackupRestoreAPI.as_view(), name="api-master-backup-restore"),
+    path("master/backups/download/", system_api.BackupDownloadAPI.as_view(), name="api-master-backup-download"),
+    path("master/theme/", system_api.ThemeAPI.as_view(), name="api-master-theme"),
+    path("master/theme/preview/", system_api.ThemePreviewAPI.as_view(), name="api-master-theme-preview"),
+    # subscription: Admin renews with a renewal code; the master login makes codes and can set the date
+    path("subscription/", system_api.SubscriptionAPI.as_view(), name="api-subscription"),
+    path("subscription/renew/", system_api.SubscriptionRenewAPI.as_view(), name="api-subscription-renew"),
+    path("subscription/code/", system_api.SubscriptionCodeAPI.as_view(), name="api-subscription-code"),
+    path("subscription/date/", system_api.SubscriptionDateAPI.as_view(), name="api-subscription-date"),
     path("employees/", accounts.EmployeeListAPI.as_view(), name="api-employees"),
     path("employees/next-id/", accounts.EmployeeNextIdAPI.as_view()),
     path("employees/<int:pk>/", accounts.EmployeeDetailAPI.as_view(), name="api-employee"),
@@ -29,8 +40,6 @@ urlpatterns = [
     path("reports/invoices/", core.InvoiceReportAPI.as_view(), name="api-report-invoices"),
     path("company/", core.CompanyProfileAPI.as_view(), name="api-company"),
     path("company/images/<slug:kind>/", core.CompanyImageAPI.as_view(), name="api-company-image"),
-    path("backup/", core.BackupAPI.as_view(), name="api-backup"),
-    path("restore/", core.RestoreAPI.as_view(), name="api-restore"),
 
     # customers
     path("customers/", customers.CustomerListAPI.as_view(), name="api-customers"),
