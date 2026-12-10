@@ -48,7 +48,7 @@ Each department lands on its own screen:
 - To change it later: `python manage.py master_password` (add `--username newname` to rename it).
 
 The master login is not an employee: it doesn't appear in **Employees**, Admin can't see, change or delete it,
-and it has no restrictions. It is also the only login that can open `/django-admin/`.
+and it has no restrictions. It is also the only login that can open the Django admin at `/admin/`.
 
 Only the master sees **Master → Modules** in the menu. There every menu item (New Invoice, Paper, Ink, Delivery, …)
 can be turned on or off. When a module is off, every other login (Admin included) no longer sees it in the menu,

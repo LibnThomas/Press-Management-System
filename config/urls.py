@@ -6,7 +6,7 @@ from core import views as v
 ADMIN = {"Admin"}
 
 urlpatterns = [
-    path("django-admin/", admin.site.urls),
+    path("admin/", admin.site.urls),
     path("api/", include("config.api_urls")),
 
     path("login/", v.LoginPage.as_view(), name="login"),

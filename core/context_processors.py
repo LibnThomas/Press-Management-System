@@ -1,3 +1,5 @@
+from django.conf import settings
+
 from .api_utils import OFFICE_ROLES, ROLE_ADMIN, user_role
 from .models import CompanyProfile, SystemConfig
 from .modules import disabled_keys, is_master, page_rules
@@ -28,6 +30,7 @@ def app_context(request):
     config = SystemConfig.get() if request.path != "/healthz" else None
     theme = clean_theme(config.theme) if config else "purple"
     return {
+        "csrf_cookie_name": settings.CSRF_COOKIE_NAME,  # read by app.js for the X-CSRFToken header
         "theme": theme,
         # the master's own colours: CSS made only from checked #rrggbb values
         "theme_css": custom_css({"sidebar": config.custom_sidebar, "primary": config.custom_primary,

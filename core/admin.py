@@ -5,7 +5,7 @@ from .modules import is_master
 
 
 def master_only(request):
-    """The /django-admin/ site can change anything, so only the master login may use it."""
+    """The /admin/ site can change anything, so only the master login may use it."""
     return request.user.is_active and request.user.is_staff and is_master(request.user)
 
 

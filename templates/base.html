@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
   <meta name="format-detection" content="telephone=no">
+  <meta name="csrf-cookie" content="{{ csrf_cookie_name }}">
   <title>{% block title %}Press Management{% endblock %} · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
   <link rel="stylesheet" href="{% static 'css/app.css' %}?v=11">
@@ -136,7 +137,7 @@
 </div>
 {{ modules_off|json_script:"modules-off" }}
 {{ subscription|json_script:"subscription-state" }}
-<script src="{% static 'js/app.js' %}?v=10"></script>
+<script src="{% static 'js/app.js' %}?v=11"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

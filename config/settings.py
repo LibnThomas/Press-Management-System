@@ -21,7 +21,7 @@ def env(name, default=None):
 
 def env_bool(name, default=False):
     value = os.environ.get(name)
-    if value is None:
+    if value is None or not value.strip():  # missing or empty = use the default
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
@@ -121,6 +121,14 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
 SESSION_COOKIE_AGE = 60 * 60 * 12  # 12 hours
+
+# Login / form cookies. Own names so they don't clash with other Django sites on the same domain.
+SESSION_COOKIE_NAME = env("SESSION_COOKIE_NAME") or "press_sessionid"
+CSRF_COOKIE_NAME = env("CSRF_COOKIE_NAME") or "press_csrftoken"
+# Send these cookies over HTTPS only. On by default when DJANGO_DEBUG is false (the live site through
+# Cloudflare); off for http://localhost while developing. Can be forced either way in .env.
+SESSION_COOKIE_SECURE = env_bool("SESSION_COOKIE_SECURE", not DEBUG)
+CSRF_COOKIE_SECURE = env_bool("CSRF_COOKIE_SECURE", not DEBUG)
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [

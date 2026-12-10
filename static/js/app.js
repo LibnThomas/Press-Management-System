@@ -10,6 +10,10 @@
     return m ? decodeURIComponent(m.pop()) : "";
   }
 
+  // name of Django's CSRF cookie (CSRF_COOKIE_NAME in settings), given by the page
+  const CSRF_META = document.querySelector('meta[name="csrf-cookie"]');
+  const CSRF_COOKIE = (CSRF_META && CSRF_META.content) || "csrftoken";
+
   /** Call the REST API. Throws Error(detail) on failure. */
   async function api(url, options) {
     options = options || {};
@@ -22,7 +26,7 @@
       headers["Content-Type"] = "application/json";
       body = JSON.stringify(options.data);
     }
-    if (method !== "GET") headers["X-CSRFToken"] = getCookie("csrftoken");
+    if (method !== "GET") headers["X-CSRFToken"] = getCookie(CSRF_COOKIE);
     let res;
     try {
       res = await fetch(url, { method, headers, body, credentials: "same-origin" });

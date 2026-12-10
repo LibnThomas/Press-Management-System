@@ -38,7 +38,7 @@ LOCKED_PAGES = [
 ]
 # pages that always open (checked first, so e.g. printing an estimate still works)
 ALLOWED_PAGES = ["/print/", "/reports/", "/subscription/", "/profile/", "/about/", "/login/",
-                 "/company/", "/static/", "/master/", "/django-admin/", "/healthz"]
+                 "/company/", "/static/", "/master/", "/admin/", "/healthz"]
 # changes that are still allowed: logging in and out, own profile / password, renewing
 ALLOWED_WRITES = ["/api/auth/", "/api/profile/", "/api/subscription/"]
 
