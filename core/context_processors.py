@@ -1,11 +1,24 @@
 from django.conf import settings
 
 from .api_utils import OFFICE_ROLES, ROLE_ADMIN, user_role
-from .models import CompanyProfile, SystemConfig
+from .models import CompanyProfile, SystemConfig, builtin_image
 from .modules import disabled_keys, is_master, page_rules
 from .subscription import browser_rules, request_state
 from .themes import CUSTOM, custom_css
 from .themes import clean as clean_theme
+
+
+def share_image_url(request):
+    """Full address of the link-preview picture (static/img/og-image.png).
+
+    Behind Cloudflare the app itself is reached over http, but people open https; Cloudflare says
+    so in X-Forwarded-Proto, so the address is written with https then. This only builds a link.
+    """
+    url = request.build_absolute_uri(builtin_image("og-image.png"))
+    forwarded = request.META.get("HTTP_X_FORWARDED_PROTO", "").split(",")[0].strip().lower()
+    if url.startswith("http://") and forwarded == "https":
+        url = "https://" + url[len("http://"):]
+    return url
 
 
 def app_context(request):
@@ -44,4 +57,5 @@ def app_context(request):
         "is_admin_role": role == ROLE_ADMIN,
         "current_employee": employee,
         "company": CompanyProfile.get() if request.path != "/healthz" else None,
+        "share_image": share_image_url(request) if request.path != "/healthz" else "",
     }

@@ -3,7 +3,6 @@ REST API (see */api.py); print layouts are rendered on the server."""
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse
-from django.templatetags.static import static
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.generic import TemplateView
@@ -43,7 +42,7 @@ def page(template, roles=OFFICE_ROLES, **extra):
 
 def company_image(request, kind):
     """The uploaded company logo / browser tab icon, or the built-in picture when none is uploaded."""
-    from .models import CompanyProfile
+    from .models import CompanyProfile, builtin_image
 
     company = CompanyProfile.objects.first()
     data, content_type = None, ""
@@ -53,7 +52,7 @@ def company_image(request, kind):
         elif company.logo_type:  # the logo doubles as the tab icon when no icon is uploaded
             data, content_type = company.logo, company.logo_type
     if not data:
-        return redirect(static("img/favicon.png" if kind == "icon" else "img/logo.png"))
+        return redirect(builtin_image("favicon.png" if kind == "icon" else "logo.png"))
     response = HttpResponse(bytes(data), content_type=content_type)
     # the address carries ?v=<time of the last change>, so browsers may keep it until it changes
     response["Cache-Control"] = "public, max-age=31536000, immutable" if request.GET.get("v") else "no-cache"

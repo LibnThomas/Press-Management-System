@@ -161,6 +161,13 @@ and estimates. A separate browser tab icon can be uploaded too; without one, the
 **Use original** puts the built-in picture back. The pictures are stored in the database, so they are part of
 every backup.
 
+The built-in pictures are in `static/img`: `logo.png` (512 px, made to fit the round frames), `logo.svg`
+(the same logo as a drawing, any size), `favicon.png` (tab icon), `apple-touch-icon.png` (the icon a phone
+uses for **Add to Home Screen**) and `og-image.png` (1200 × 630, the picture shown when the site's address
+is shared on WhatsApp, Facebook, LinkedIn and so on). If you replace any of them, raise
+`BUILTIN_IMAGES_VERSION` in `core/models.py` so browsers and phones fetch the new copies. WhatsApp and
+Facebook keep a link preview for a while; Facebook's Sharing Debugger can refresh it.
+
 Run the tests with `python manage.py test` (needs the DB user to have `CREATEDB`).
 
 ## Project layout

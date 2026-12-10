@@ -382,6 +382,22 @@ class CompanyImageAndBackupTests(TestCase):
         self.assertFalse(r.json()["has_logo"])
         self.assertIn("img/logo.png", r.json()["logo_url"])
 
+    def test_built_in_pictures_and_link_preview(self):
+        from django.contrib.staticfiles import finders
+        for name in ("logo.png", "favicon.png", "apple-touch-icon.png", "og-image.png"):
+            self.assertTrue(finders.find(f"img/{name}"), name)
+        login_page = APIClient().get("/login/", HTTP_HOST="localhost").content.decode()
+        self.assertIn('img/logo.png?v=', login_page)
+        self.assertIn('img/apple-touch-icon.png?v=', login_page)
+        self.assertIn('property="og:image" content="http://localhost/static/img/og-image.png?v=', login_page)
+        # behind Cloudflare the preview address is written with https
+        behind = APIClient().get("/login/", HTTP_HOST="localhost", HTTP_X_FORWARDED_PROTO="https").content.decode()
+        self.assertIn('content="https://localhost/static/img/og-image.png?v=', behind)
+        # with no uploaded logo, /company/logo/ sends the browser to the built-in picture
+        r = self.client.get("/company/logo/")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("img/logo.png?v=", r["Location"])
+
     def test_non_pictures_are_refused(self):
         r = self.upload("logo", b"<svg onload=alert(1)></svg>", "x.svg")
         self.assertEqual(r.status_code, 400)

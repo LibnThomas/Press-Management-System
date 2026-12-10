@@ -525,3 +525,12 @@ table.data.stack tr.empty td::before { display: none; }
   table.data.stack td::before { width: 175px; }
   table.data.stack td[data-label=""] { text-align: right; }
 }
+
+
+/* company logo in the top bar whenever the side menu (which has the logo) is hidden:
+   phones and tablets, and "full screen" on a computer */
+.topbar-brand { display: none; flex: 0 0 auto; }
+.topbar-brand img { width: 34px; height: 34px; border-radius: 50%; object-fit: contain; background: #fff;
+  box-shadow: 0 0 0 1px var(--border); display: block; }
+@media (max-width: 960px) { .topbar-brand { display: inline-flex; } }
+@media (min-width: 961px) { body.nav-collapsed .topbar-brand { display: inline-flex; } }

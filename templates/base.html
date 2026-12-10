@@ -8,7 +8,7 @@
   <meta name="csrf-cookie" content="{{ csrf_cookie_name }}">
   <title>{% block title %}Press Management{% endblock %} · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=11">
+{% include "partials/share_meta.html" %}  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=12">
   {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
   {% block head %}{% endblock %}
 </head>
@@ -95,6 +95,7 @@
   <div class="main">
     <header class="topbar">
       <button class="menu-toggle" type="button" aria-label="Hide menu (full screen)" title="Hide menu (full screen)">&#9776;</button>
+      <a class="topbar-brand" href="/" title="{{ company.name }}"><img src="{{ company.logo_url }}" alt="{{ company.name }}"></a>
       <div class="page-title">{% block page_title %}{% endblock %}</div>
       <div class="user-menu">
         <button class="user" type="button" data-user-menu aria-haspopup="menu" aria-expanded="false" aria-controls="user-dropdown" title="My account">

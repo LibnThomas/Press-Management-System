@@ -8,7 +8,7 @@
   <meta name="csrf-cookie" content="{{ csrf_cookie_name }}">
   <title>Login · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=11">
+{% include "partials/share_meta.html" %}  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=12">
   {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
 </head>
 <body>

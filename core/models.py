@@ -93,16 +93,32 @@ class CompanyProfile(models.Model):
     @property
     def logo_url(self):
         """The company logo: the uploaded one, or the built-in picture."""
-        from django.templatetags.static import static
-        return f"/company/logo/?v={self._version()}" if self.logo_type else static("img/logo.png")
+        return f"/company/logo/?v={self._version()}" if self.logo_type else builtin_image("logo.png")
 
     @property
     def icon_url(self):
         """Browser tab icon: the uploaded icon, else the uploaded logo, else the built-in icon."""
-        from django.templatetags.static import static
         if self.icon_type or self.logo_type:
             return f"/company/icon/?v={self._version()}"
-        return static("img/favicon.png")
+        return builtin_image("favicon.png")
+
+    @property
+    def touch_icon_url(self):
+        """Home-screen icon for phones (Add to Home Screen): the uploaded icon / logo, else the built-in one."""
+        if self.icon_type or self.logo_type:
+            return f"/company/icon/?v={self._version()}"
+        return builtin_image("apple-touch-icon.png")
+
+
+# Raise this when the pictures in static/img (logo, icons, link preview) change, so browsers
+# and phones fetch the new ones instead of showing the copies they kept.
+BUILTIN_IMAGES_VERSION = 2
+
+
+def builtin_image(name):
+    """Address of a built-in picture in static/img, e.g. builtin_image("logo.png")."""
+    from django.templatetags.static import static
+    return f"{static('img/' + name)}?v={BUILTIN_IMAGES_VERSION}"
 
 
 class ModuleSetting(models.Model):
