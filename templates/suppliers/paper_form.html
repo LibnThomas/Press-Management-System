@@ -14,7 +14,7 @@
           <select id="sup-pick" class="hidden"><option value="">Select supplier</option></select></div>
         <div class="field"><label>Name *</label><input name="name"></div>
         <div class="field"><label>Place</label><input name="place"></div>
-        <div class="field"><label>Phone</label><input name="phone"></div>
+        <div class="field"><label>Phone</label><input name="phone" inputmode="tel"></div>
         <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
       </div>
       <div class="tabs mt-1">
@@ -24,7 +24,7 @@
       {% for n in "1234" %}
       <div class="tab-panel {% if forloop.first %}active{% endif %}" id="pc{{ n }}"><div class="grid grid-2">
         <div class="field"><label>Name</label><input name="contact{{ n }}_name"></div>
-        <div class="field"><label>Phone No</label><input name="contact{{ n }}_phone"></div></div></div>
+        <div class="field"><label>Phone No</label><input name="contact{{ n }}_phone" inputmode="tel"></div></div></div>
       {% endfor %}
     </div>
     <div class="card">

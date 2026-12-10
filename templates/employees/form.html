@@ -9,14 +9,14 @@
     <div class="field"><label>ID</label><input name="id" readonly></div>
     <div class="field"><label>Name *</label><input name="name" required></div>
     <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
-    <div class="field"><label>Phone No</label><input name="phone"></div>
+    <div class="field"><label>Phone No</label><input name="phone" inputmode="tel"></div>
     <div class="field"><label>Email</label><input name="email" type="email"></div>
     <div class="field"><label>Department *</label>
       <select name="department" required><option value="">Select</option><option>DTP</option><option>Printing</option><option>Binding</option><option>Front Office</option><option>Admin</option></select></div>
   </div>
   <div class="card-title mt-2">Login</div>
   <div class="grid grid-2">
-    <div class="field"><label>User Name *</label><input name="username" required autocomplete="off"></div>
+    <div class="field"><label>User Name *</label><input name="username" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
     <div class="field"><label>Password <span id="pw-hint" class="muted"></span></label><input name="password" type="password" autocomplete="new-password"></div>
   </div>
   <div class="form-actions">

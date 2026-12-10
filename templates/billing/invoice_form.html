@@ -104,7 +104,7 @@
   <div class="grid grid-4">
     <div class="field"><label>Customer ID</label><input name="customer" list="dl-ids" id="cust-id"></div>
     <div class="field span-2"><label>Name *</label><input name="customer_name" list="dl-names" id="cust-name"></div>
-    <div class="field"><label>Phone No</label><input name="customer_phone"></div>
+    <div class="field"><label>Phone No</label><input name="customer_phone" inputmode="tel"></div>
     <div class="field span-2"><label>Address</label><input name="customer_address"></div>
     <div class="field"><label>Email</label><input name="customer_email"></div>
     <div class="field"><label>GSTIN</label><input name="customer_gstin"></div>
@@ -203,7 +203,7 @@
         (r.reference ? '<div class="ref">Ref: ' + App.esc(r.reference) + "</div>" : "") + "</td>" +
       '<td class="c-name" data-label="Item Name *">' + input("item_name", ' aria-label="Item name"') + "</td>" +
       '<td class="c-desc" data-label="Description (not printed)"><textarea data-f="description" rows="1" aria-label="Description"' + lock + ">" + App.esc(r.description) + "</textarea></td>" +
-      '<td class="c-hsn" data-label="HSN Code *">' + input("hsn_code", ' list="dl-hsn" aria-label="HSN code"') + "</td>" +
+      '<td class="c-hsn" data-label="HSN Code *">' + input("hsn_code", ' list="dl-hsn" inputmode="numeric" aria-label="HSN code"') + "</td>" +
       '<td class="c-qty" data-label="Qty *">' + num("quantity") + "</td>" +
       '<td class="c-rate" data-label="Item Rate *">' + num("rate") + "</td>" +
       '<td class="c-value" data-label="Item Value *">' + num("value") + "</td>" +

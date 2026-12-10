@@ -11,12 +11,12 @@
         <div class="field"><label>ID</label><input name="id" readonly></div>
         <div class="field"><label>Name *</label><input name="name"></div>
         <div class="field"><label>Place</label><input name="place"></div>
-        <div class="field"><label>Phone</label><input name="phone"></div>
+        <div class="field"><label>Phone</label><input name="phone" inputmode="tel"></div>
         <div class="field span-2"><label>Address</label><textarea name="address" rows="2"></textarea></div>
         <div class="field"><label>Contact 1 Name</label><input name="contact1_name"></div>
-        <div class="field"><label>Contact 1 Phone</label><input name="contact1_phone"></div>
+        <div class="field"><label>Contact 1 Phone</label><input name="contact1_phone" inputmode="tel"></div>
         <div class="field"><label>Contact 2 Name</label><input name="contact2_name"></div>
-        <div class="field"><label>Contact 2 Phone</label><input name="contact2_phone"></div>
+        <div class="field"><label>Contact 2 Phone</label><input name="contact2_phone" inputmode="tel"></div>
       </div>
     </div>
     <div class="card">
@@ -33,7 +33,7 @@
         <tbody>
           {% for slab in "12345" %}
           <tr><td>{% cycle "0001-1000" "1001-5000" "5001-10000" "10001-20000" "20000 +" %}</td>
-            <td><input name="rate{{ slab }}_single"></td><td><input name="rate{{ slab }}_double"></td></tr>
+            <td><input name="rate{{ slab }}_single" inputmode="decimal"></td><td><input name="rate{{ slab }}_double" inputmode="decimal"></td></tr>
           {% endfor %}
         </tbody>
       </table>
