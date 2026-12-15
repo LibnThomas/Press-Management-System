@@ -41,6 +41,12 @@ def app_context(request):
         subscription["user"] = user.username
         subscription["install_id"] = SystemConfig.get().install_id
     config = SystemConfig.get() if request.path != "/healthz" else None
+    # Global Search box in the top bar: "on", "off" (turned off, only the master still sees it) or None
+    global_search = None
+    if logged_in:
+        global_search = "off" if "global_search" in disabled_keys(request) else "on"
+        if global_search == "off" and not master:
+            global_search = None
     theme = clean_theme(config.theme) if config else "purple"
     return {
         "csrf_cookie_name": settings.CSRF_COOKIE_NAME,  # read by app.js for the X-CSRFToken header
@@ -50,6 +56,7 @@ def app_context(request):
                                  "accent": config.custom_accent}) if theme == CUSTOM else "",
         "subscription": subscription,
         "is_master": master,
+        "global_search": global_search,
         # links to turned-off modules: hidden for everyone, shown marked "Off" for the master
         "modules_off": {"hide": not master, "modules": page_rules(off)},
         "role": "Master" if master else role,

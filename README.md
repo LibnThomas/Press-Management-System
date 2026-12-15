@@ -56,6 +56,35 @@ on the dashboard or in buttons that lead to it, and its pages and data can't be 
 (the page says "… is turned off"). The master still sees it, marked **Off**. The list of modules and the addresses
 each one covers is in `core/modules.py`.
 
+## Global Search
+
+The search box in the top bar (a magnifier button on phones) searches the whole system as you type.
+After 3 letters, or any number, the results appear at once, grouped under a title:
+
+| Group | Searched in | A click opens |
+|-------|-------------|---------------|
+| Pages | every screen's name and common words ("dtp", "bill", "password", "backup") | the screen |
+| Customers | name, phone, address, email, GSTIN, the four contact persons | the customer |
+| Work Orders, Quotes | job title, customer, phone, description, finish format, inks, paper / supplier of each print section | the order (production staff: the A4 job sheet) |
+| Invoices | customer, phone, GSTIN, address, bill lines (item, description, HSN, reference) | the bill |
+| Estimates | party name and items | the estimate |
+| Paper | supplier name, place, phone, contacts, family, paper, GSM, unit | the paper product |
+| Ink, Printing Providers, Materials | name, phone, place, contacts and their own fields | the supplier |
+| Paper Selling Price | paper | the price, filled in the form |
+| Employees (Admin only) | name, phone, email, department, user name | the employee |
+
+- Every word typed must appear somewhere (any order, any case): "manu a3" finds "Maplitho Manu A3".
+  Phone numbers match with or without spaces, and a number also finds the order, bill, estimate,
+  customer or supplier with that number. Matching words are highlighted, and a line under the result
+  says why it matched when it was not the name (for example "Item: Wedding Cards · HSN 4909").
+- Keys: `/` or `Ctrl+K` to start, arrow keys to move, `Enter` to open, `Esc` to close. `Enter` with
+  nothing picked (or "See all results") opens `/search/` with up to 50 results per group.
+- Each login only gets what it may open, and nothing from a module that is turned off. Production staff
+  see their own section and the job sheets of the work orders.
+- **Master → Modules → Global Search** turns the whole feature off for every other login (the box, the
+  results page and `/api/search/`); the master still sees it, marked as turned off. The code is in
+  `core/search.py`.
+
 ## Subscription (renewal date)
 
 `python manage.py migrate` sets the first renewal date from `SUBSCRIPTION_EXPIRES=YYYY-MM-DD` in `.env` (read only
@@ -106,9 +135,16 @@ login (a date, or "No expiry"). Every change — install, renewal code or master
   (`before-restore/…`), and the master login, module switches, subscription date, theme and backup settings are
   kept as they are.
 - **Download** saves a copy of a backup file on your computer.
+- **Back up to this device** makes a fresh backup and saves it straight onto the computer, phone or tablet you
+  are using, even if it isn't the one that runs the app (a copy also stays in the backup folder). In Chrome and
+  Edge (computers and Android, on the app's https address or localhost) press **Choose folder** once: the folder
+  is remembered on that device and every backup is written into it. Safari, Firefox, iPhone and iPad save the
+  file in their Downloads folder (iPhone / iPad: Files app › Downloads).
 
 The folder is `backups/` inside the project unless you set `BACKUP_DIR` in `.env` or choose another folder on the
-page (a folder outside the project — for example on an external drive or a synced folder — is safer). Backups are
+page: type its path, or press **Choose…** and click through the folders of the computer that runs the app (home,
+Documents, drives and external disks are listed as starting points). A folder outside the project — for example
+on an external drive or a synced folder — is safer. Backups are
 PostgreSQL dumps made with `pg_dump` and restored with `pg_restore`. If they aren't on the PATH (e.g. Postgres.app),
 set `PG_BIN_DIR` in `.env` to the folder that has them, e.g.
 `PG_BIN_DIR=/Applications/Postgres.app/Contents/Versions/latest/bin`. Without them, backups are saved in the app's

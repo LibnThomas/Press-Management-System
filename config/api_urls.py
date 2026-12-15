@@ -6,6 +6,7 @@ from accounts import profile_api
 from billing import api as billing
 from core import api as core
 from core import master_api
+from core import search as search_api
 from core import system_api
 from customers import api as customers
 from orders import api as orders
@@ -18,11 +19,14 @@ urlpatterns = [
     path("auth/me/", accounts.MeAPI.as_view(), name="api-me"),
     path("profile/", profile_api.ProfileAPI.as_view(), name="api-profile"),
     path("profile/password/", profile_api.ChangePasswordAPI.as_view(), name="api-profile-password"),
+    # Global Search (top bar): pages and records from every module the login may open
+    path("search/", search_api.SearchAPI.as_view(), name="api-search"),
     # master login only: module on / off switches
     path("master/modules/", master_api.ModulesAPI.as_view(), name="api-master-modules"),
     path("master/backups/", system_api.BackupsAPI.as_view(), name="api-master-backups"),
     path("master/backups/restore/", system_api.BackupRestoreAPI.as_view(), name="api-master-backup-restore"),
     path("master/backups/download/", system_api.BackupDownloadAPI.as_view(), name="api-master-backup-download"),
+    path("master/backups/folders/", system_api.BackupFoldersAPI.as_view(), name="api-master-backup-folders"),
     path("master/theme/", system_api.ThemeAPI.as_view(), name="api-master-theme"),
     path("master/theme/preview/", system_api.ThemePreviewAPI.as_view(), name="api-master-theme-preview"),
     # subscription: Admin renews with a renewal code; the master login makes codes and can set the date

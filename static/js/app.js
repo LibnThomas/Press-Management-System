@@ -561,6 +561,132 @@
     window.addEventListener("pagehide", save);
   }
 
+  /* -------------------------------------------- global search (top bar) */
+  // Type 3 letters (or any number) and the results drop down at once, grouped by module:
+  // pages of the system, customers, work orders, quotes, invoices, estimates, suppliers, staff.
+  // Keys: "/" or Ctrl+K to start, arrows to move, Enter to open (Enter with nothing picked opens
+  // every result on /search/), Esc to close. The server only sends what this login may open.
+  const SEARCH_MIN = 3;
+  function reEsc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function searchWords(q) { return String(q || "").trim().split(/\s+/).filter(Boolean).slice(0, 6); }
+  function highlight(text, words) {
+    text = String(text == null ? "" : text);
+    if (!words.length) return esc(text);
+    const re = new RegExp("(" + words.map(reEsc).join("|") + ")", "gi");
+    return text.split(re).map((part, i) => (i % 2 ? "<mark>" + esc(part) + "</mark>" : esc(part))).join("");
+  }
+  function searchable(q) { q = q.trim(); return q.length >= SEARCH_MIN || /^#?\d+$/.test(q); }
+  /** Search results as HTML (the drop-down, and the /search/ page with opts.full). */
+  function searchHtml(data, opts) {
+    opts = opts || {};
+    const q = data.query || "", words = searchWords(q), all = "/search/?q=" + encodeURIComponent(q);
+    if (!data.groups || !data.groups.length) {
+      return '<div class="gs-empty"><strong>No results for “' + esc(q) + '”</strong>' +
+        "<span>Try another word, part of a name, a phone number, or an order or bill number.</span></div>";
+    }
+    let html = "";
+    data.groups.forEach((g) => {
+      html += '<section class="gs-group" id="gs-' + esc(g.key) + '" aria-label="' + esc(g.title) + '">' +
+        '<div class="gs-ghead"><svg class="ico" width="15" height="15" aria-hidden="true"><use href="#' + esc(g.icon || "i-layers") + '"/></svg>' +
+        "<span>" + esc(g.title) + '</span><span class="gs-count">' + g.total + "</span></div>";
+      g.items.forEach((it) => {
+        html += '<a class="gs-item" role="option" aria-selected="false" href="' + esc(it.url) + '">' +
+          '<span class="gs-main"><span class="gs-title">' + highlight(it.title, words) + "</span>" +
+          (it.sub ? '<span class="gs-sub">' + highlight(it.sub, words) + "</span>" : "") +
+          (it.hint ? '<span class="gs-hint">' + highlight(it.hint, words) + "</span>" : "") + "</span>" +
+          (it.badge ? '<span class="gs-badge' + (it.tone ? " " + esc(it.tone) : "") + '">' + esc(it.badge) + "</span>" : "") + "</a>";
+      });
+      if (g.total > g.items.length) {
+        if (!opts.full) html += '<a class="gs-more" href="' + all + "#gs-" + esc(g.key) + '">' + (g.total - g.items.length) + " more in " + esc(g.title) + " →</a>";
+        else if (g.list_url) html += '<a class="gs-more" href="' + esc(g.list_url) + '">Showing ' + g.items.length + " of " + g.total + " · open " + esc(g.title) + " →</a>";
+      }
+      html += "</section>";
+    });
+    if (!opts.full) {
+      html += '<a class="gs-all" role="option" aria-selected="false" href="' + all + '"><span>See all ' + data.total + " result" + (data.total === 1 ? "" : "s") +
+        " for “" + esc(q) + '”</span><kbd class="gs-key">Enter</kbd></a>';
+    }
+    return html;
+  }
+  function globalSearch() {
+    const box = $("#gsearch");
+    if (!box) return;
+    const input = $("#gs-input", box), panel = $("#gs-panel", box);
+    const cache = new Map();
+    let ctrl = null, active = -1, shown = "";
+    const narrow = () => window.matchMedia("(max-width: 960px)").matches;
+    const picks = () => $$(".gs-item, .gs-all", panel);
+    function open() { panel.hidden = false; input.setAttribute("aria-expanded", "true"); }
+    function close() { panel.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; }
+    function collapse() { close(); box.classList.remove("open"); document.body.classList.remove("gs-lock"); }
+    function expand() {
+      box.classList.add("open");
+      if (narrow()) document.body.classList.add("gs-lock");
+      input.focus(); input.select();
+      if (input.value.trim() && panel.innerHTML) open();
+    }
+    function note(html) { panel.innerHTML = '<div class="gs-note">' + html + "</div>"; shown = ""; open(); }
+    async function results(q) {
+      if (cache.has(q)) return cache.get(q);
+      if (ctrl) ctrl.abort();
+      ctrl = new AbortController();
+      const res = await fetch("/api/search/?q=" + encodeURIComponent(q),
+        { headers: { Accept: "application/json" }, credentials: "same-origin", signal: ctrl.signal });
+      if (res.status === 403) { box.remove(); throw new Error("off"); }  // turned off meanwhile
+      if (!res.ok) throw new Error("failed");
+      const data = await res.json();
+      cache.set(q, data);
+      return data;
+    }
+    const update = debounce(async () => {
+      const q = input.value.trim();
+      if (!q) { close(); return; }
+      if (!searchable(q)) { note("Type at least " + SEARCH_MIN + " letters to search pages, customers, orders, bills and suppliers."); return; }
+      if (q !== shown) box.classList.add("busy");
+      try {
+        const data = await results(q);
+        if (input.value.trim() === q) { panel.innerHTML = searchHtml(data); shown = q; active = -1; open(); panel.scrollTop = 0; }
+      } catch (e) {
+        if (e.name !== "AbortError" && e.message !== "off") note("Search is not available right now. Please try again.");
+      } finally {
+        if (input.value.trim() === q) box.classList.remove("busy");
+      }
+    }, 160);
+    function move(step) {
+      const list = picks();
+      if (!list.length) return;
+      active = (active + step + list.length) % list.length;
+      list.forEach((a, i) => { a.classList.toggle("active", i === active); a.setAttribute("aria-selected", String(i === active)); });
+      list[active].scrollIntoView({ block: "nearest" });
+    }
+    input.addEventListener("input", () => { active = -1; update(); });
+    input.addEventListener("focus", () => { if (input.value.trim() && panel.innerHTML) open(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); if (panel.hidden) update(); else move(1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const list = picks();
+        if (!panel.hidden && active >= 0 && list[active]) { list[active].click(); return; }
+        const q = input.value.trim();
+        if (searchable(q)) window.location = "/search/?q=" + encodeURIComponent(q);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (!panel.hidden) close(); else { collapse(); input.blur(); }
+      }
+    });
+    $(".gs-open", box).addEventListener("click", expand);
+    $(".gs-close", box).addEventListener("click", collapse);
+    document.addEventListener("click", (e) => { if (!box.contains(e.target)) collapse(); });
+    document.addEventListener("keydown", (e) => {
+      const t = e.target, typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      const slash = e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const ctrlK = (e.ctrlKey || e.metaKey) && !e.altKey && (e.key || "").toLowerCase() === "k";
+      if ((slash || ctrlK) && !$(".modal-backdrop")) { e.preventDefault(); expand(); }
+    });
+    window.addEventListener("resize", () => { if (!narrow()) document.body.classList.remove("gs-lock"); });
+  }
+
   /* --------------------------------------------------------- page chrome */
   document.addEventListener("DOMContentLoaded", () => {
     const toggle = $(".menu-toggle");
@@ -598,6 +724,7 @@
     watchModulesOff();
     passwordEyes(document);
     userMenu();
+    globalSearch();
     keepNavPlace(best);
     $$("[data-logout]").forEach((el) => el.addEventListener("click", async (e) => {
       e.preventDefault();
@@ -610,6 +737,6 @@
   window.App = {
     $, $$, api, toast, ok, fail, modal, confirmBox, alertBox, esc, num, money, round2, date, dateTime, today,
     badge, debounce, params, pathId, renderTable, readForm, fillForm, clearForm, setOptions, busy, tabs,
-    passwordEyes, renewal, rowDelete,
+    passwordEyes, renewal, rowDelete, searchHtml,
   };
 })();

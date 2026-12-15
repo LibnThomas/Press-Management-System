@@ -24,7 +24,7 @@ from rest_framework.views import APIView
 
 from .api_utils import IsAdminRole, error
 from .backups import (BackupError, backup_dir, check_dir, due_kinds, find_tools, is_postgres, list_backups,
-                      make_backup, resolve_dir, resolve_file, restore_backup)
+                      list_folders, make_backup, resolve_dir, resolve_file, restore_backup)
 from .master_api import IsMaster
 from .models import Subscription, SubscriptionLog, SystemConfig
 from .modules import is_master
@@ -191,6 +191,9 @@ class BackupsAPI(APIView):
             return error(f"Backup failed: {exc}")
         data = _backup_status()
         data["detail"] = f"Backup saved: {result['file']}" + (f" ({result['warning']})" if result["warning"] else "")
+        # "Back up to this device" downloads this file right after making it
+        data["file"] = result["file"]
+        data["name"] = result["file"].rsplit("/", 1)[-1]
         return Response(data)
 
     def put(self, request):
@@ -227,6 +230,18 @@ class BackupRestoreAPI(APIView):
         data["detail"] = (f"Database restored from {request.data.get('file')}. "
                           f"The data from before the restore was saved as {result['safety']}.")
         return Response(data)
+
+
+class BackupFoldersAPI(APIView):
+    """Folders of the computer that runs the app, to choose the backup folder from a list."""
+
+    permission_classes = [IsMaster]
+
+    def get(self, request):
+        try:
+            return Response(list_folders(request.GET.get("path")))
+        except BackupError as exc:
+            return error(str(exc))
 
 
 class BackupDownloadAPI(APIView):

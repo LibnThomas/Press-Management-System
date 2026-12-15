@@ -743,3 +743,217 @@ class BackupAndThemeTests(TestCase):
         self.assertContains(self.client.get("/"), 'data-theme="teal"')
         self.client.logout()
         self.assertContains(self.client.get("/login/"), 'data-theme="teal"')
+
+
+class GlobalSearchTests(TestCase):
+    """Top-bar search: pages and records of every module, only what the login may open."""
+
+    def setUp(self):
+        from accounts.models import MasterAccount
+        from billing.models import Estimate, EstimateItem, InvoiceItem
+        from suppliers.models import InkSupplier, MaterialSupplier, PaperProduct, PaperSellingPrice, PaperSupplier
+
+        self.master = MasterAccount.objects.select_related("user").get().user
+        self.master.set_password("master-pass-1")
+        self.master.save()
+        self.admin = make_employee("boss", "Admin")
+        self.office = make_employee("fiona", "Front Office")
+        self.dtp = make_employee("dina", "DTP")
+        self.client = APIClient()
+        self.manu = Customer.objects.create(name="Manu Mohandas", phone="9847000001", address="Kaloor, Kochi",
+                                            contact1_name="Leela", contact1_phone="9447001122")
+        Customer.objects.create(name="Alfa Traders", phone="9895123456")
+        InkSupplier.objects.create(name="Manu Ink System", family="Process", colour="Cyan", phone="0484 220000")
+        sup = PaperSupplier.objects.create(name="Paper Manu Sales", place="Aluva", phone="9400011111")
+        PaperProduct.objects.create(supplier=sup, family="A4", paper="Manu paper", gsm="70gsm", unit="Ream", cost=250)
+        PaperProduct.objects.create(supplier=sup, family="Maplitho", paper="Manu A3", gsm="80gsm", unit="Ream", cost=300)
+        MaterialSupplier.objects.create(name="Binders Mart", product_name="Spiral coil", unit="Box", rate=320)
+        PaperSellingPrice.objects.create(paper="Manu Art Card", rate=Decimal("4.50"))
+        self.order = Order.objects.create(customer=self.manu, customer_name=self.manu.name, customer_phone=self.manu.phone,
+                                          job_title="Wedding Cards", copies=500)
+        self.quote = Order.objects.create(customer_name="Alfa Traders", job_title="Manu Calendar 2027", is_quote=True)
+        bill = Invoice.objects.create(customer_name="Alfa Traders", customer_phone="9895123456", total=Decimal("1180"))
+        InvoiceItem.objects.create(invoice=bill, item_name="Manu letter heads", hsn_code="4901",
+                                   quantity=1, rate=1000, value=1000, tax_percent=18, tax_amount=180, net_amount=1180)
+        self.bill = bill
+        est = Estimate.objects.create(party_name="Sunrise School", total=Decimal("500"))
+        EstimateItem.objects.create(estimate=est, product_name="Manu notebooks", quantity=10, rate=50, amount=500)
+        self.estimate = est
+
+    def login(self, username, password="pass1234"):
+        self.client.logout()
+        r = self.client.post("/api/auth/login/", {"username": username, "password": password}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def search(self, q, **extra):
+        r = self.client.get("/api/search/", {"q": q, **extra})
+        self.assertEqual(r.status_code, 200, r.content)
+        return r.json()
+
+    @staticmethod
+    def groups(data):
+        return {g["key"]: g for g in data["groups"]}
+
+    def switch(self, key, on):
+        self.login(self.master.username, "master-pass-1")
+        r = self.client.post("/api/master/modules/", {"key": key, "enabled": on}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_one_word_finds_every_module_with_titles_and_links(self):
+        self.login("boss")
+        g = self.groups(self.search("manu"))
+        self.assertEqual([i["title"] for i in g["customers"]["items"]], ["Manu Mohandas"])
+        self.assertEqual(g["customers"]["items"][0]["url"], f"/customers/{self.manu.id}/")
+        self.assertEqual([i["title"] for i in g["ink"]["items"]], ["Manu Ink System"])
+        self.assertEqual(sorted(i["title"] for i in g["paper"]["items"]), ["A4 Manu paper", "Maplitho Manu A3"])
+        self.assertIn("Paper Manu Sales", g["paper"]["items"][0]["sub"])
+        self.assertEqual(g["orders"]["items"][0]["url"], f"/orders/{self.order.id}/")  # customer name on the order
+        self.assertEqual(g["quotes"]["items"][0]["title"], f"#{self.quote.id} Manu Calendar 2027")
+        bill = g["invoices"]["items"][0]
+        self.assertEqual(bill["url"], f"/billing/{self.bill.number}/")
+        self.assertEqual(bill["hint"], "Item: Manu letter heads · HSN 4901")  # matched through a bill line
+        self.assertEqual(g["estimates"]["items"][0]["url"], f"/billing/estimate/?open={self.estimate.id}")
+        self.assertEqual(g["paper_prices"]["items"][0]["title"], "Manu Art Card")
+        self.assertNotIn("materials", g)
+
+    def test_pages_by_name_and_extra_words(self):
+        self.login("fiona")
+        pages = self.groups(self.search("dtp"))["pages"]["items"]
+        self.assertEqual(pages[0], {"title": "DTP Section", "sub": "Production", "url": "/production/dtp/"})
+        titles = [p["title"] for p in self.groups(self.search("bill"))["pages"]["items"]]
+        self.assertIn("New Invoice", titles)
+        self.assertNotIn("pages", self.groups(self.search("mary")))  # whole-word starts only ("summary" no)
+        self.assertNotIn("Employees", [p["title"] for p in self.groups(self.search("staff")).get("pages", {"items": []})["items"]])
+
+    def test_phone_numbers_contacts_ids_and_several_words(self):
+        self.login("fiona")
+        g = self.groups(self.search("98470 00001"))
+        self.assertEqual(g["customers"]["items"][0]["title"], "Manu Mohandas")
+        g = self.groups(self.search("9447001122"))
+        self.assertEqual(g["customers"]["items"][0]["hint"], "Contact: Leela · 9447001122")
+        g = self.groups(self.search("manu a3"))
+        self.assertEqual([i["title"] for i in g["paper"]["items"]], ["Maplitho Manu A3"])
+        g = self.groups(self.search(str(self.bill.number)))  # a short number = the record with that number
+        self.assertEqual(g["invoices"]["items"][0]["title"], f"Invoice #{self.bill.number} · Alfa Traders")
+        self.assertTrue(self.search("ma")["too_short"])
+        self.assertEqual(self.search("ma")["groups"], [])
+
+    def test_limit_and_totals(self):
+        self.login("boss")
+        g = self.groups(self.search("manu", limit=1))
+        self.assertEqual(g["paper"]["total"], 2)
+        self.assertEqual(len(g["paper"]["items"]), 1)
+
+    def test_employees_only_for_admin(self):
+        self.login("fiona")
+        self.assertNotIn("employees", self.groups(self.search("dina")))
+        self.login("boss")
+        self.assertEqual(self.groups(self.search("dina"))["employees"]["items"][0]["url"], f"/employees/{self.dtp.id}/")
+
+    def test_production_staff_get_their_section_and_job_sheets_only(self):
+        self.login("dina")
+        g = self.groups(self.search("manu"))
+        self.assertEqual(set(g), {"orders"})
+        self.assertEqual(g["orders"]["items"][0]["url"], f"/print/work-order/{self.order.id}/")
+        self.assertEqual([p["title"] for p in self.groups(self.search("section"))["pages"]["items"]], ["DTP Section"])
+        self.assertEqual(self.client.get("/search/?q=manu").status_code, 200)
+
+    def test_turned_off_module_is_left_out_but_master_still_sees_it(self):
+        self.switch("ink", False)
+        self.assertIn("ink", self.groups(self.search("manu")))  # master
+        self.login("fiona")
+        self.assertNotIn("ink", self.groups(self.search("manu")))
+        pages = self.groups(self.search("ink")).get("pages", {"items": []})["items"]
+        self.assertNotIn("Ink Suppliers", [p["title"] for p in pages])
+
+    def test_global_search_module_switch(self):
+        self.login("fiona")
+        self.assertContains(self.client.get("/"), 'id="gsearch"')
+        self.switch("global_search", False)
+        page = self.client.get("/").content.decode()  # master: still there, marked off
+        self.assertIn('id="gsearch"', page)
+        self.assertIn("gsearch is-off", page)
+        self.assertEqual(self.client.get("/api/search/", {"q": "manu"}).status_code, 200)
+        self.login("fiona")
+        self.assertNotContains(self.client.get("/"), 'id="gsearch"')
+        self.assertEqual(self.client.get("/api/search/", {"q": "manu"}).status_code, 403)
+        self.assertEqual(self.client.get("/search/?q=manu").status_code, 403)
+        self.switch("global_search", True)
+        self.login("fiona")
+        self.assertContains(self.client.get("/"), 'id="gsearch"')
+
+    def test_needs_login(self):
+        self.assertIn(self.client.get("/api/search/", {"q": "manu"}).status_code, (401, 403))
+
+
+class BackupFolderChoiceTests(TestCase):
+    """Backups page: the backup folder is chosen from a list; "Back up to this device" gets the new file's name."""
+
+    def setUp(self):
+        import tempfile
+
+        from accounts.models import MasterAccount
+        from core.models import SystemConfig
+        self.master = MasterAccount.objects.select_related("user").get().user
+        self.master.set_password("master-pass-1")
+        self.master.save()
+        self.admin = make_employee("boss", "Admin")
+        self.client = APIClient()
+        self.folder = tempfile.mkdtemp(prefix="press_bk_choose_")
+        for name in ("External", "Office", ".hidden"):
+            (__import__("pathlib").Path(self.folder) / name).mkdir()
+        config = SystemConfig.get()
+        config.backup_dir = self.folder
+        config.save()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def login(self, username, password="pass1234"):
+        self.client.logout()
+        r = self.client.post("/api/auth/login/", {"username": username, "password": password}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_master_lists_folders_without_hidden_ones(self):
+        from pathlib import Path
+        self.login(self.master.username, "master-pass-1")
+        r = self.client.get("/api/master/backups/folders/", {"path": self.folder})
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        self.assertEqual(data["path"], str(Path(self.folder).resolve()))
+        self.assertEqual([f["name"] for f in data["folders"]], ["External", "Office"])
+        self.assertTrue(data["writable"])
+        self.assertEqual(data["parent"], str(Path(self.folder).resolve().parent))
+        self.assertTrue(any(x["name"] == "Home" for x in data["roots"]))
+        # a folder that isn't made yet opens its nearest existing parent
+        r = self.client.get("/api/master/backups/folders/", {"path": self.folder + "/Office/not-made-yet/deeper"})
+        self.assertEqual(r.json()["path"], str((Path(self.folder) / "Office").resolve()))
+
+    def test_only_master_lists_folders(self):
+        self.login("boss")
+        self.assertEqual(self.client.get("/api/master/backups/folders/").status_code, 403)
+        self.client.logout()
+        self.assertIn(self.client.get("/api/master/backups/folders/").status_code, (401, 403))
+
+    def test_back_up_now_returns_the_file_to_download(self):
+        from unittest import mock
+
+        from core import backups
+        self.login(self.master.username, "master-pass-1")
+        with mock.patch.object(backups, "find_tools", return_value={"tools": None, "server": 16}):
+            r = self.client.post("/api/master/backups/")
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        self.assertTrue(data["file"].startswith("manual/press_backup_"))
+        self.assertEqual(data["name"], data["file"].split("/")[-1])
+        r = self.client.get("/api/master/backups/download/", {"file": data["file"]})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(data["name"], r["Content-Disposition"])
+
+    def test_backups_page_has_device_backup_and_folder_choice(self):
+        self.login(self.master.username, "master-pass-1")
+        page = self.client.get("/master/backups/").content.decode()
+        self.assertIn('id="dev-backup"', page)
+        self.assertIn('id="browse"', page)
+

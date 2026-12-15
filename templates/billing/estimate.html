@@ -72,6 +72,9 @@
   App.$("#clear").onclick = () => { est = null; form.reset(); render(); F("party_name").focus(); };
   App.$("#print").onclick = () => { if (est) window.open("/print/estimate/" + est.id + "/", "_blank"); };
   render(); recent();
+  const openId = App.params().get("open");  // from Global Search: open this estimate
+  if (openId) App.api("/api/estimates/" + encodeURIComponent(openId) + "/")
+    .then((e) => { est = e; F("party_name").value = est.party_name; render(); }).catch(App.fail);
 })();
 </script>
 {% endblock %}

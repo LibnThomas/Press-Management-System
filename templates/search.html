@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Search{% endblock %}
+{% block page_title %}Search{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Search</h1>
+  <div class="muted" id="sr-summary">Pages, customers, work orders, quotes, invoices, estimates, suppliers and staff.</div></div></div>
+<form class="card sr-form" id="sr-form" role="search">
+  <div class="input-group">
+    <input type="search" id="sr-q" name="q" placeholder="A name, phone number, order or bill number, paper, ink…"
+           aria-label="Search the whole system" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
+    <button class="btn" type="submit">Search</button>
+  </div>
+</form>
+<div class="sr-results" id="sr-results"></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  // Every result for what was typed (the top-bar box shows the first few of each group).
+  const form = App.$("#sr-form"), input = App.$("#sr-q"), out = App.$("#sr-results"), summary = App.$("#sr-summary");
+  const intro = summary.textContent;
+  async function run(q, remember) {
+    q = q.trim();
+    if (remember) history.replaceState(null, "", q ? "/search/?q=" + encodeURIComponent(q) : "/search/");
+    if (!q) { out.innerHTML = ""; summary.textContent = intro; return; }
+    out.innerHTML = '<div class="card muted">Searching…</div>';
+    try {
+      const data = await App.api("/api/search/?limit=50&q=" + encodeURIComponent(q));
+      if (data.too_short) {
+        out.innerHTML = '<div class="card muted">Type at least ' + data.min_length + " letters, or a number.</div>";
+        summary.textContent = intro;
+        return;
+      }
+      summary.textContent = data.total + " result" + (data.total === 1 ? "" : "s") + " for “" + data.query + "”";
+      out.innerHTML = '<div class="card sr-card">' + App.searchHtml(data, { full: true }) + "</div>";
+      const target = window.location.hash && document.getElementById(window.location.hash.slice(1));
+      if (target) target.scrollIntoView({ block: "start" });
+    } catch (err) { out.innerHTML = ""; App.fail(err); }
+  }
+  form.addEventListener("submit", (e) => { e.preventDefault(); run(input.value, true); });
+  input.value = App.params().get("q") || "";
+  if (input.value) run(input.value, false); else input.focus();
+})();
+</script>
+{% endblock %}

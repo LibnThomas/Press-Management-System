@@ -43,7 +43,11 @@
     catch (err) { App.fail(err); }
   });
   App.api("/api/suppliers/paper/catalog/").then((c) => App.setOptions("#dl-papers", c.papers));
-  load().catch(App.fail);
+  load().then(() => {
+    const openId = App.params().get("open");  // from Global Search: show this price in the form
+    const r = openId && rows.find((x) => String(x.id) === openId);
+    if (r) App.fillForm(form, { paper: r.paper, rate: r.rate });
+  }).catch(App.fail);
 })();
 </script>
 {% endblock %}

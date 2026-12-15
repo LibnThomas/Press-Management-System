@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import shutil
+import string
 import subprocess
 import threading
 import time
@@ -89,6 +90,70 @@ def check_dir(path):
         test.unlink()
     except OSError as exc:
         raise BackupError(f"Can't save backups in {path}: {exc.strerror or exc}.") from exc
+
+
+def folder_roots():
+    """Starting points for choosing the backup folder: home, the default folder, drives / external disks."""
+    roots, seen = [], set()
+
+    def add(name, path):
+        try:
+            path = Path(path).expanduser().resolve()
+            if path.is_dir() and str(path) not in seen:
+                seen.add(str(path))
+                roots.append({"name": name, "path": str(path)})
+        except OSError:
+            pass
+
+    add("Home", Path.home())
+    add("Documents", Path.home() / "Documents")
+    add("Default backup folder", resolve_dir(""))
+    if os.name == "nt":
+        for letter in string.ascii_uppercase:
+            add(f"Drive {letter}:", f"{letter}:\\")
+    else:
+        for base in ("/Volumes", "/media", "/mnt", f"/media/{Path.home().name}"):
+            try:
+                children = sorted(Path(base).iterdir()) if Path(base).is_dir() else []
+            except OSError:
+                children = []
+            for child in children:
+                if not child.name.startswith("."):
+                    add(child.name, child)
+    return roots
+
+
+def list_folders(text=None):
+    """The folders inside one folder of the computer that runs the app (for choosing the backup folder)."""
+    path = Path(str(text or "").strip() or Path.home()).expanduser()
+    if not path.is_absolute():
+        path = Path(settings.BASE_DIR) / path
+    try:
+        path = path.resolve()
+    except OSError as exc:
+        raise BackupError(f"Can't open {path}: {exc.strerror or exc}.") from exc
+    while not path.is_dir() and path.parent != path:
+        path = path.parent  # a folder that isn't made yet: start from the nearest one that exists
+    if not path.is_dir():
+        raise BackupError(f"The folder {path} doesn't exist.")
+    folders = []
+    try:
+        children = sorted(path.iterdir(), key=lambda p: p.name.lower())
+    except OSError as exc:
+        raise BackupError(f"Can't open {path}: {exc.strerror or exc}.") from exc
+    for child in children:
+        if child.name.startswith(".") or child.name.startswith("$"):
+            continue  # hidden and system folders
+        try:
+            if child.is_dir():
+                folders.append({"name": child.name, "path": str(child)})
+        except OSError:
+            continue
+        if len(folders) >= 500:
+            break
+    parent = path.parent if path.parent != path else None
+    return {"path": str(path), "parent": str(parent) if parent else None, "folders": folders,
+            "writable": os.access(path, os.W_OK), "roots": folder_roots()}
 
 
 # ------------------------------------------------------------------ pg_dump / pg_restore

@@ -9,7 +9,7 @@
   <title>{% block title %}Press Management{% endblock %} · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
 {% include "partials/share_meta.html" %}
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=13">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=14">
   {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
   {% block head %}{% endblock %}
 </head>
@@ -98,6 +98,20 @@
       <button class="menu-toggle" type="button" aria-label="Hide menu (full screen)" title="Hide menu (full screen)">&#9776;</button>
       <a class="topbar-brand" href="/" title="{{ company.name }}"><img src="{{ company.logo_url }}" alt="{{ company.name }}" width="34" height="34"></a>
       <div class="page-title">{% block page_title %}{% endblock %}</div>
+      {% if global_search %}
+      <div class="gsearch{% if global_search == 'off' %} is-off{% endif %}" id="gsearch">
+        <button class="gs-open" type="button" aria-label="Search" title="Search"><svg class="ico" width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg></button>
+        <div class="gs-bar" role="search">
+          <svg class="ico gs-ico" width="18" height="18" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" id="gs-input" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="gs-panel"
+                 aria-label="Search the whole system" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search"
+                 placeholder="{% if global_search == 'off' %}Search (turned off for other logins){% else %}Search pages, customers, orders, bills…{% endif %}">
+          <kbd class="gs-key" title="Press / to search">/</kbd>
+          <button class="gs-close" type="button" aria-label="Close search">&#10005;</button>
+        </div>
+        <div class="gs-panel" id="gs-panel" role="listbox" aria-label="Search results" hidden></div>
+      </div>
+      {% endif %}
       <div class="user-menu">
         <button class="user" type="button" data-user-menu aria-haspopup="menu" aria-expanded="false" aria-controls="user-dropdown" title="My account">
           <div class="who right"><div><strong class="user-name">{% if current_employee %}{{ current_employee.name }}{% else %}{{ user.get_full_name|default:user.username }}{% endif %}</strong></div>
@@ -139,7 +153,7 @@
 </div>
 {{ modules_off|json_script:"modules-off" }}
 {{ subscription|json_script:"subscription-state" }}
-<script src="{% static 'js/app.js' %}?v=11"></script>
+<script src="{% static 'js/app.js' %}?v=12"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

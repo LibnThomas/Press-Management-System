@@ -20,6 +20,9 @@ WRITE = ["POST", "PUT", "PATCH", "DELETE"]
 
 MODULES = [
     # key, label, menu group, page rules, API rules
+    ("global_search", "Global Search", "Dashboard",
+     [{"path": "/search/"}], [{"path": "/api/search/"}]),
+
     ("customers", "Customers", "Customers",
      [{"path": "/customers/"}],
      [{"path": "/api/customers/"}]),

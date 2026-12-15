@@ -67,6 +67,9 @@ urlpatterns = [
     path("print/invoice/<int:number>/", v.InvoicePrint.as_view(), name="print-invoice"),
     path("print/estimate/<int:pk>/", v.EstimatePrint.as_view(), name="print-estimate"),
 
+    # Global Search: every result for what was typed (Enter in the top-bar search box)
+    path("search/", v.page("search.html", roles=None), name="search"),
+
     # settings & about
     path("settings/", v.page("settings.html", roles=ADMIN), name="settings"),
     path("about/", v.page("about.html", roles=None), name="about"),
