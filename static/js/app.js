@@ -15,6 +15,13 @@
   const CSRF_COOKIE = (CSRF_META && CSRF_META.content) || "csrftoken";
 
   /** Call the REST API. Throws Error(detail) on failure. */
+  // answers that come from Cloudflare when it can't reach the app (bad gateway, time-outs, 52x, 530)
+  const UNREACHABLE = [502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530];
+  // keep the app's own "can't reach the system" page on this device (templates/sw.js); https and localhost only
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+  }
+
   async function api(url, options) {
     options = options || {};
     const method = (options.method || "GET").toUpperCase();
@@ -42,6 +49,10 @@
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (UNREACHABLE.includes(res.status) && !(data && data.detail)) {
+      // Cloudflare (or the network) answered instead of the app: its error page is not a message to show
+      throw new Error("The system can't be reached right now. Please try again in a moment.");
+    }
     if (!res.ok) {
       const msg = (data && (data.detail || data.message)) || res.statusText || "Request failed.";
       const err = new Error(msg);
@@ -108,6 +119,25 @@
   }
 
   /* --------------------------------------------------------- formatting */
+  /**
+   * The record of a list whose number (code, e.g. "CUS-0005") matches what was typed:
+   * "CUS-0005", "cus5", "0005" and "5" all find CUS-0005.
+   */
+  function byCode(rows, typed, field) {
+    field = field || "code";
+    const t = String(typed == null ? "" : typed).trim();
+    if (!t || !rows) return null;
+    const exact = rows.find((r) => String(r[field] || "").toLowerCase() === t.toLowerCase());
+    if (exact) return exact;
+    const m = t.match(/^#?\s*([A-Za-z]*)\s*[-\/ ]?\s*(\d+)$/);
+    if (!m) return null;
+    const n = parseInt(m[2], 10), letters = m[1].toLowerCase();
+    return rows.find((r) => {
+      const c = String(r[field] || ""), d = c.match(/(\d+)\s*$/);
+      return d && parseInt(d[1], 10) === n && (!letters || c.toLowerCase().startsWith(letters));
+    }) || null;
+  }
+
   function esc(v) {
     return String(v === null || v === undefined ? "" : v)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -199,7 +229,7 @@
         if (action !== "delete") return;
         const id = cfg.id ? cfg.id(row) : "";
         const warning = cfg.warning ? cfg.warning(row) : "";
-        const message = "Delete " + cfg.what + " \u201c" + cfg.name(row) + "\u201d" + (id !== "" && id !== undefined ? " (ID " + id + ")" : "") + "?" +
+        const message = "Delete " + cfg.what + " \u201c" + cfg.name(row) + "\u201d" + (id !== "" && id !== undefined && id !== null ? " (" + id + ")" : "") + "?" +
           (warning ? "\n\n" + warning : "") + "\n\nThis can't be undone.";
         if (!(await confirmBox(message, { title: "Delete " + cfg.what, danger: true, okText: "Delete" }))) return;
         btn.disabled = true;
@@ -737,6 +767,6 @@
   window.App = {
     $, $$, api, toast, ok, fail, modal, confirmBox, alertBox, esc, num, money, round2, date, dateTime, today,
     badge, debounce, params, pathId, renderTable, readForm, fillForm, clearForm, setOptions, busy, tabs,
-    passwordEyes, renewal, rowDelete, searchHtml,
+    passwordEyes, renewal, rowDelete, searchHtml, byCode,
   };
 })();

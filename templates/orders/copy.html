@@ -6,7 +6,7 @@
 <div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(300px,2fr)">
   <div class="card">
     <div class="card-title">Work Order List</div>
-    <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by ID, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
+    <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by number, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
     <div id="table"></div>
   </div>
   <div class="card">
@@ -26,13 +26,13 @@
       App.renderTable(App.$("#table"), {
         rows: d.results, scroll: true, empty: "No orders.",
         columns: [
-          { key: "id", label: "ID" }, { key: "customer_name", label: "Name" }, { key: "customer_phone", label: "Phone" },
+          { key: "code", label: "No", cls: "nowrap" }, { key: "customer_name", label: "Name" }, { key: "customer_phone", label: "Phone" },
           { label: "Order Date", render: (r) => App.date(r.order_date) }, { key: "job_title", label: "Order Name" },
         ],
         onRowClick: async (r) => {
           selected = r;
           const o = await App.api("/api/orders/" + r.id + "/");
-          App.$("#detail").innerHTML = '<dl class="kv"><dt>Order No</dt><dd>' + o.id + "</dd><dt>Type</dt><dd>" + App.esc(o.kind_display) +
+          App.$("#detail").innerHTML = '<dl class="kv"><dt>Order No</dt><dd>' + App.esc(o.code) + "</dd><dt>Type</dt><dd>" + App.esc(o.kind_display) +
             "</dd><dt>Customer</dt><dd>" + App.esc(o.customer_name) + "</dd><dt>Address</dt><dd>" + App.esc(o.customer_address) +
             "</dd><dt>Phone</dt><dd>" + App.esc(o.customer_phone) + "</dd><dt>Job Title</dt><dd>" + App.esc(o.job_title) +
             "</dd><dt>Copies</dt><dd>" + o.copies + "</dd><dt>Rate</dt><dd>" + App.money(o.rate) + "</dd><dt>Total</dt><dd>" + App.money(o.total) +

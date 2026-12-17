@@ -3,8 +3,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api_utils import IsOffice, error, search_filter
+from core import numbering
 from core.generic_api import DetailAPI, DistinctValuesAPI, ListCreateAPI, NextIdAPI
-from core.models import Counter
 
 from .models import (InkSupplier, MaterialSupplier, PaperCatalog, PaperProduct, PaperSellingPrice,
                      PaperSupplier, PrintingProvider)
@@ -28,7 +28,7 @@ class PaperProductListAPI(APIView):
         if paper:
             qs = qs.filter(paper__iexact=paper)
         qs = search_filter(qs, request.query_params.get("search"),
-                           ["supplier__id", "supplier__name", "supplier__phone", "family", "paper"])
+                           ["supplier__code", "code", "supplier__name", "supplier__phone", "family", "paper"])
         return Response(PaperProductRowSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -48,7 +48,7 @@ class PaperProductDetailAPI(DetailAPI):
 class PaperSupplierListAPI(ListCreateAPI):
     model = PaperSupplier
     serializer_class = PaperSupplierSerializer
-    search_fields = ["id", "name", "phone", "place"]
+    search_fields = ["code", "name", "phone", "place"]
 
 
 class PaperSupplierDetailAPI(DetailAPI):
@@ -63,8 +63,8 @@ class PaperNextIdsAPI(APIView):
 
     def get(self, request):
         return Response({
-            "supplier_id": Counter.peek("paper_supplier", PaperSupplier),
-            "product_id": Counter.peek("paper_product", PaperProduct),
+            "supplier_code": numbering.peek("paper_supplier"),
+            "product_code": numbering.peek("paper_product"),
         })
 
 
@@ -96,7 +96,7 @@ class PaperCatalogAPI(APIView):
 class InkListAPI(ListCreateAPI):
     model = InkSupplier
     serializer_class = InkSupplierSerializer
-    search_fields = ["id", "name", "phone", "family", "colour"]
+    search_fields = ["code", "name", "phone", "family", "colour"]
     filter_fields = ["family", "colour"]
 
 
@@ -120,7 +120,7 @@ class InkLookupsAPI(DistinctValuesAPI):
 class PrinterListAPI(ListCreateAPI):
     model = PrintingProvider
     serializer_class = PrintingProviderSerializer
-    search_fields = ["id", "name", "phone", "firm", "machine"]
+    search_fields = ["code", "name", "phone", "firm", "machine"]
     filter_fields = ["firm", "machine"]
 
 
@@ -144,7 +144,7 @@ class PrinterLookupsAPI(DistinctValuesAPI):
 class MaterialListAPI(ListCreateAPI):
     model = MaterialSupplier
     serializer_class = MaterialSupplierSerializer
-    search_fields = ["id", "name", "phone", "product_name"]
+    search_fields = ["code", "name", "phone", "product_name"]
 
 
 class MaterialDetailAPI(DetailAPI):

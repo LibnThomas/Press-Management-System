@@ -8,7 +8,7 @@
 </div>
 <div class="card">
   <div class="toolbar">
-    <input type="search" class="search" id="search" placeholder="Search by ID, name or phone">
+    <input type="search" class="search" id="search" placeholder="Search by number, name or phone">
     <select id="kind" style="max-width:200px"><option value="">All types</option><option value="standard">Work Orders</option><option value="magazine">Magazine</option></select>
     <button class="btn secondary" id="refresh">Refresh</button>
   </div>
@@ -24,9 +24,9 @@
       App.renderTable(App.$("#table"), {
         rows: d.results, empty: "No work orders found.",
         columns: [
-          { key: "id", label: "ID" },
+          { key: "code", label: "Order No", cls: "nowrap" },
           { label: "Order Name", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") },
-          { key: "customer", label: "Customer ID" }, { key: "customer_name", label: "Customer Name" },
+          { key: "customer_code", label: "Customer No", cls: "nowrap" }, { key: "customer_name", label: "Customer Name" },
           { key: "customer_phone", label: "Phone No" }, { key: "description", label: "Description" },
           { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
           { label: "", render: (r) => '<div class="row-actions"><a class="btn sm secondary" target="_blank" href="/print/work-order/' + r.id + '/">Print</a><a class="btn sm" href="/orders/' + r.id + '/">Open</a></div>' },

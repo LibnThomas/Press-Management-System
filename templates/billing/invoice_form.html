@@ -20,6 +20,12 @@
   .bill-grid tr.dirty td { background: #fff8e6; }
   .bill-grid tr.new-row td { background: #f4fbf4; }
   .bill-grid tr.dirty.new-row td { background: #fff8e6; }
+  /* the empty line always kept at the end: typing in it starts a new line */
+  .bill-grid tr.new-row.blank td { background: #fafbfd; }
+  .bill-grid tr.blank .row-btn { visibility: hidden; }
+  .bill-grid tr.blank input::placeholder { color: var(--muted); font-style: italic; }
+  .add-line-bar { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; padding: .6rem .2rem 0; }
+  .add-line-bar.hidden { display: none; }
   .bill-grid .ref { font-size: .75rem; color: var(--muted); margin-top: .15rem; }
   .bill-grid .row-btn { padding: .3rem .5rem; }
   .bill-grid .row-btn[hidden] { display: none; }
@@ -48,7 +54,10 @@
     .bill-grid tr.empty { display: block; }
     .bill-grid tbody tr.new-row { background: #f4fbf4; }
     .bill-grid tbody tr.dirty { background: #fff8e6; }
-    .bill-grid tr.dirty td, .bill-grid tr.new-row td { background: transparent; }
+    .bill-grid tbody tr.new-row.blank { background: #fafbfd; }
+    .bill-grid tr.dirty td, .bill-grid tr.new-row td, .bill-grid tr.new-row.blank td { background: transparent; }
+    .bill-grid tr.blank .c-act { display: none; }
+    .add-line-bar .btn { flex: 1 1 100%; }
     .bill-grid tr.empty td { padding: 1.2rem .5rem; text-align: center; }
     .bill-picker { width: 100%; }
     .page-head .actions #open-btn, .page-head .actions .btn.slate { flex: 1 1 auto; }
@@ -102,7 +111,7 @@
 <form class="card mb-0" id="cust-form" autocomplete="off">
   <div class="card-title">Customer Details</div>
   <div class="grid grid-4">
-    <div class="field"><label>Customer ID</label><input name="customer" list="dl-ids" id="cust-id"></div>
+    <div class="field"><label>Customer No</label><input name="customer_code" list="dl-ids" id="cust-id" autocomplete="off"><input type="hidden" name="customer"></div>
     <div class="field span-2"><label>Name *</label><input name="customer_name" list="dl-names" id="cust-name"></div>
     <div class="field"><label>Phone No</label><input name="customer_phone" inputmode="tel"></div>
     <div class="field span-2"><label>Address</label><input name="customer_address"></div>
@@ -113,8 +122,7 @@
 
 <div class="card mt-2">
   <div class="card-title">Bill Items
-    <span class="sub">type straight into the table · choose an order to fill the line · Enter or ✓ saves a line</span>
-    <button class="btn sm" type="button" id="add-row">+ Add Row</button>
+    <span class="sub">type straight into the table · the empty line at the end starts a new line · choose an order to fill the line · Enter or ✓ saves a line</span>
   </div>
   <div class="table-wrap">
     <table class="data bill-grid">
@@ -127,6 +135,10 @@
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
+  </div>
+  <div class="add-line-bar" id="add-bar">
+    <button class="btn sm neutral" type="button" id="add-row">+ Add line</button>
+    <span class="muted small">An empty line is always kept at the end of the bill. Start typing in it and the next empty line appears. Empty lines are never saved or printed.</span>
   </div>
   <div class="bill-foot">
     <div>
@@ -158,7 +170,7 @@
   const C = (n) => cf.elements[n];
   const INSTANT = "__instant";
   const FIELDS = ["item_name", "description", "hsn_code", "quantity", "rate", "value", "tax_percent"];
-  let meta = null, invoice = null, billable = [], rows = [], seq = 0;
+  let meta = null, invoice = null, billable = [], rows = [], seq = 0, rendering = false;
   const number = App.pathId();
 
   // Math.Round of the original program: an exact half goes to the even number
@@ -168,7 +180,7 @@
 
   /* ------------------------------------------------------------ rows */
   function fromItem(it) {
-    return { key: ++seq, id: it.id, order: it.order, reference: it.reference, instant: !it.order,
+    return { key: ++seq, id: it.id, order: it.order, reference: it.reference, instant: !it.order, savedInstant: !it.order,
       item_name: it.item_name, description: it.description || "", hsn_code: it.hsn_code,
       quantity: String(App.num(it.quantity)), rate: String(App.num(it.rate)), value: String(App.num(it.value)),
       tax_percent: String(App.num(it.tax_percent)), dirty: false };
@@ -176,6 +188,34 @@
   function blankRow() {
     return { key: ++seq, id: null, order: null, reference: "", instant: false, item_name: "", description: "",
       hsn_code: "", quantity: "", rate: "", value: "", tax_percent: "", dirty: false };
+  }
+  /* Empty lines. A line with no order and nothing typed is "emptied"; an emptied line that was never saved
+     is "blank". One blank line is always kept at the end of the bill (none on a paid bill). Blank lines are
+     never sent to the server, so they are never saved or printed. */
+  const emptied = (r) => !r.order && !r.instant && FIELDS.every((f) => String(r[f] == null ? "" : r[f]).trim() === "");
+  const isBlank = (r) => !r.id && emptied(r);
+  const isUnsaved = (r) => r.dirty && !isBlank(r);
+  const keyOf = (el) => { const tr = el && el.closest && el.closest("#rows tr[data-key]"); return tr ? tr.dataset.key : null; };
+  /** Drop blank lines (except the one being typed in) and make sure the bill ends with one blank line. */
+  function tidy(keepKey) {
+    const last = rows[rows.length - 1];
+    rows = rows.filter((r) => !isBlank(r) || (!paid() && (r === last || String(r.key) === String(keepKey))));
+    const tail = rows[rows.length - 1];
+    if (!paid() && (!tail || !isBlank(tail))) rows.push(blankRow());
+  }
+  /** After typing into the last line: add the next blank line below it without redrawing (the cursor stays put). */
+  function ensureTail() {
+    const tail = rows[rows.length - 1];
+    if (paid() || (tail && isBlank(tail))) return;
+    const r = blankRow();
+    rows.push(r);
+    const none = tbody.querySelector("tr.empty"); if (none) none.remove();
+    tbody.insertAdjacentHTML("beforeend", rowHtml(r));
+    tbody.lastElementChild.querySelector("select[data-f=order]").value = "";
+  }
+  function focusRow(r) {
+    const sel = r && tbody.querySelector('tr[data-key="' + r.key + '"] select[data-f=order]');
+    if (sel) { sel.focus(); sel.closest("tr").scrollIntoView({ block: "nearest" }); }
   }
   function amounts(r) {
     const value = App.num(r.value);
@@ -185,8 +225,8 @@
   }
   function orderOptions(r) {
     const used = new Set(rows.filter((x) => x !== r && x.order).map((x) => String(x.order)));
-    const opts = billable.filter((o) => !used.has(String(o.id))).map((o) => ({ value: String(o.id), label: o.id + " – " + o.job_title }));
-    if (r.order && !opts.some((o) => o.value === String(r.order))) opts.unshift({ value: String(r.order), label: r.order + " (on this bill)" });
+    const opts = billable.filter((o) => !used.has(String(o.id))).map((o) => ({ value: String(o.id), label: (o.code || o.id) + " – " + o.job_title }));
+    if (r.order && !opts.some((o) => o.value === String(r.order))) opts.unshift({ value: String(r.order), label: (r.reference || r.order) + " (on this bill)" });
     const instantLabel = r.instant && r.reference ? "Instant item (" + r.reference + ")" : "Instant item (no order)";
     let html = '<option value="">' + (billable.length || r.order ? "Select order" : "No unbilled orders") + "</option>";
     opts.forEach((o) => { html += '<option value="' + App.esc(o.value) + '">' + App.esc(o.label) + "</option>"; });
@@ -198,10 +238,11 @@
     const a = amounts(r);
     const input = (f, extra) => '<input data-f="' + f + '" value="' + App.esc(r[f]) + '"' + (extra || "") + lock + ">";
     const num = (f) => input(f, ' type="number" step="0.01" min="0" inputmode="decimal"');
-    return '<tr data-key="' + r.key + '" class="' + (r.dirty ? "dirty " : "") + (r.id ? "" : "new-row") + '">' +
+    const hint = r.id ? "" : ' placeholder="Type to add a line"';
+    return '<tr data-key="' + r.key + '" class="' + (isUnsaved(r) ? "dirty " : "") + (r.id ? "" : "new-row ") + (isBlank(r) ? "blank" : "") + '">' +
       '<td class="c-order" data-label="Order No"><select data-f="order"' + lock + ">" + orderOptions(r) + "</select>" +
         (r.reference ? '<div class="ref">Ref: ' + App.esc(r.reference) + "</div>" : "") + "</td>" +
-      '<td class="c-name" data-label="Item Name *">' + input("item_name", ' aria-label="Item name"') + "</td>" +
+      '<td class="c-name" data-label="Item Name *">' + input("item_name", ' aria-label="Item name"' + hint) + "</td>" +
       '<td class="c-desc" data-label="Description (not printed)"><textarea data-f="description" rows="1" aria-label="Description"' + lock + ">" + App.esc(r.description) + "</textarea></td>" +
       '<td class="c-hsn" data-label="HSN Code *">' + input("hsn_code", ' list="dl-hsn" inputmode="numeric" aria-label="HSN code"') + "</td>" +
       '<td class="c-qty" data-label="Qty *">' + num("quantity") + "</td>" +
@@ -215,12 +256,19 @@
         '<button class="btn sm danger row-btn" type="button" data-act="remove" title="Remove this line" aria-label="Remove this line">✕</button>') + "</td></tr>";
   }
   function renderRows() {
-    tbody.innerHTML = rows.length ? rows.map(rowHtml).join("") :
-      '<tr class="empty"><td colspan="11">No items on this bill yet. Click “+ Add Row”.</td></tr>';
+    // remember where the cursor is, so a redraw (customer chosen, a line saved) never interrupts typing
+    const a = document.activeElement, key = keyOf(a), f = key ? a.dataset.f : null;
+    let caret = null; try { if (f && a.selectionStart != null) caret = [a.selectionStart, a.selectionEnd]; } catch (e) { caret = null; }
+    tidy(key);
+    const html = rows.length ? rows.map(rowHtml).join("") : '<tr class="empty"><td colspan="11">No items on this bill.</td></tr>';
+    rendering = true;  // a browser may report focus leaving the old rows while they are replaced: ignore that
+    try { tbody.innerHTML = html; } finally { rendering = false; }
     App.$$("select[data-f=order]", tbody).forEach((sel) => {
       const r = rowOf(sel);
       sel.value = r.instant ? INSTANT : (r.order ? String(r.order) : "");
     });
+    const back = f && tbody.querySelector('tr[data-key="' + key + '"] [data-f="' + f + '"]');
+    if (back) { back.focus({ preventScroll: true }); if (caret) try { back.setSelectionRange(caret[0], caret[1]); } catch (e) { /* number boxes */ } }
     totals();
   }
   const rowOf = (el) => rows.find((r) => String(r.key) === el.closest("tr").dataset.key);
@@ -230,7 +278,8 @@
     const a = amounts(r);
     App.$('[data-out="tax"]', tr).textContent = a.tax === null ? "–" : money(a.tax);
     App.$('[data-out="net"]', tr).textContent = money(a.net);
-    tr.classList.toggle("dirty", r.dirty);
+    tr.classList.toggle("dirty", isUnsaved(r));
+    tr.classList.toggle("blank", isBlank(r));
     const saveBtn = App.$('[data-act="save"]', tr); if (saveBtn) saveBtn.hidden = !(r.dirty || !r.id);
     FIELDS.forEach((f) => { const el = App.$('[data-f="' + f + '"]', tr); if (el && el !== document.activeElement) el.value = r[f]; });
     totals();
@@ -242,7 +291,7 @@
     App.$("#ttax").textContent = money(tax);
     App.$("#cgst").textContent = money(tax / 2);
     App.$("#sgst").textContent = money(tax / 2);
-    const unsaved = rows.some((r) => r.dirty);
+    const unsaved = rows.some(isUnsaved);
     App.$("#unsaved").classList.toggle("hidden", !unsaved);
     App.$("#words").textContent = unsaved ? "– (save to update)" : (invoice && invoice.items.length ? invoice.amount_in_words : "–");
   }
@@ -252,18 +301,33 @@
     const f = e.target.dataset.f;
     if (!f || f === "order") return;
     const r = rowOf(e.target);
+    if (!r) return;
     r[f] = e.target.value;
     r.dirty = true;
     const q = App.num(r.quantity);
     if ((f === "quantity" || f === "rate") && r.rate !== "" && r.quantity !== "") r.value = String(roundNet(q * App.num(r.rate)));
     if (f === "value" && q) r.rate = String(roundNet(App.num(r.value) / q));
     refreshRow(r);
+    if (r === rows[rows.length - 1] && !isBlank(r)) ensureTail();  // started typing in the last line
+  });
+  // Leaving a line that was never saved and is now empty again (typed, then cleared): take it away,
+  // so a bill never collects empty lines. The last empty line stays. Saved lines are never removed here.
+  tbody.addEventListener("focusout", (e) => {
+    if (rendering) return;
+    const tr = e.target.closest("tr[data-key]");
+    if (!tr || !tr.isConnected || (e.relatedTarget && tr.contains(e.relatedTarget))) return;
+    const r = rowOf(tr);
+    if (!r || !isBlank(r) || r === rows[rows.length - 1]) return;
+    rows = rows.filter((x) => x !== r);
+    tr.remove();
+    ensureTail();
+    totals();
   });
   tbody.addEventListener("change", (e) => {
     if (e.target.dataset.f !== "order") return;
     const r = rowOf(e.target), v = e.target.value;
     r.dirty = true;
-    if (v === INSTANT) { r.instant = true; r.order = null; if (!r.id || !r.reference.startsWith("CP")) r.reference = ""; }
+    if (v === INSTANT) { r.instant = true; r.order = null; if (!r.id || !r.savedInstant) r.reference = ""; }
     else if (v) {
       r.instant = false; r.order = v; r.reference = "";
       const o = billable.find((x) => String(x.id) === v);
@@ -276,22 +340,35 @@
     const name = tbody.querySelector('tr[data-key="' + r.key + '"] [data-f="hsn_code"]'); if (name) name.focus();
   });
   tbody.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && e.target.dataset.f) { e.preventDefault(); saveRow(rowOf(e.target)).catch(App.fail); }
+    if (e.key !== "Enter" || e.shiftKey || !e.target.dataset.f) return;
+    e.preventDefault();
+    const r = rowOf(e.target);
+    if (!r || isBlank(r)) return;  // nothing to save on the empty line
+    saveRow(r).then((kept) => {  // saved: carry on in the next line, like a billing program does
+      if (!kept) return;
+      const i = rows.findIndex((x) => x.key === r.key);
+      focusRow(rows[i + 1]);
+    }).catch(App.fail);
   });
   tbody.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const r = rowOf(btn);
+    if (!r) return;
     if (btn.dataset.act === "save") { App.busy(btn, true); try { await saveRow(r); } catch (err) { App.fail(err); } App.busy(btn, false); return; }
-    if (!r.id) { rows = rows.filter((x) => x !== r); renderRows(); return; }
-    if (!(await App.confirmBox("Do you want to delete this item from this bill?\nIf you delete it, the order will reappear in this customer's billing list.", { danger: true, okText: "Remove" }))) return;
-    try {
-      const res = await App.api("/api/invoices/" + invoice.number + "/items/" + r.id + "/", { method: "DELETE" });
-      rows = rows.filter((x) => x !== r);
-      await afterServer(res.invoice);
-      App.ok(res.detail);
-    } catch (err) { App.fail(err); }
+    try { await removeLine(r, "Do you want to delete this item from this bill?\nIf you delete it, the order will reappear in this customer's billing list."); }
+    catch (err) { App.fail(err); }
   });
+  /** Take a line off the bill. A saved line is deleted on the server after the question is answered with Remove. */
+  async function removeLine(r, question) {
+    if (!r.id) { rows = rows.filter((x) => x !== r); renderRows(); return true; }
+    if (!(await App.confirmBox(question, { danger: true, okText: "Remove" }))) return false;
+    const res = await App.api("/api/invoices/" + invoice.number + "/items/" + r.id + "/", { method: "DELETE" });
+    rows = rows.filter((x) => x !== r);
+    await afterServer(res.invoice);
+    App.ok(res.detail);
+    return true;
+  }
 
   async function ensureInvoice() {
     if (invoice) return invoice;
@@ -307,16 +384,26 @@
     if (r.instant) data.instant = true; else data.order = r.order;
     return data;
   }
-  /** Save one line (new lines are added, existing ones changed in place). */
+  /** Save one line (new lines are added, existing ones changed in place).
+      Returns true when the line is on the bill afterwards, false when it was taken off. */
   async function saveRow(r) {
-    if (!r || paid()) return;
-    if (!r.instant && !r.order) throw new Error("Line " + (rows.indexOf(r) + 1) + ": select the order number (or choose Instant item).");
+    if (!r || paid()) return false;
+    const n = rows.indexOf(r) + 1;
+    if (isBlank(r)) return false;  // the empty line: nothing to save
+    if (r.id && emptied(r)) {  // a saved line whose order and values were all cleared
+      const asked = "Line " + n + " is empty now. Remove it from this bill?\nIf it was for an order, that order goes back to this customer's billing list.";
+      if (await removeLine(r, asked)) return false;
+      focusRow(r);
+      throw new Error("Line " + n + " is empty. Fill it in again, or remove it with ✕.");
+    }
+    if (!r.instant && !r.order) throw new Error("Line " + n + ": select the order number (or choose Instant item).");
     await ensureInvoice();
     const url = "/api/invoices/" + invoice.number + "/items/" + (r.id ? r.id + "/" : "");
     const res = await App.api(url, { method: r.id ? "PUT" : "POST", data: payload(r) });
     r.id = res.item_id; r.dirty = false;
     await afterServer(res.invoice, r);
     App.ok(res.detail);
+    return true;
   }
   /** Take the server's copy of the bill: saved lines are refreshed, unsaved edits stay as typed. */
   async function afterServer(inv, justSaved) {
@@ -333,7 +420,7 @@
   function lockCustomer(lock) { App.$$("input", cf).forEach((i) => { i.readOnly = lock; }); }
   function fillCustomer(c) {
     if (!c) return;
-    C("customer").value = c.id; C("customer_name").value = c.name; C("customer_address").value = c.address || "";
+    C("customer").value = c.id; C("customer_code").value = c.code || ""; C("customer_name").value = c.name; C("customer_address").value = c.address || "";
     C("customer_phone").value = c.phone || ""; C("customer_email").value = c.email || ""; C("customer_gstin").value = c.gstin || "";
     loadBillable().then(renderRows);
   }
@@ -342,12 +429,12 @@
     billable = id ? await App.api("/api/invoices/billable-orders/?customer=" + encodeURIComponent(id)) : [];
   }
   function renderAll() {
-    App.$("#inv-no").textContent = invoice ? invoice.number : (meta ? meta.next_number : "–");
+    App.$("#inv-no").textContent = invoice ? (invoice.code || invoice.number) : (meta ? meta.next_code : "–");
     App.$("#inv-status").innerHTML = invoice ? App.badge(invoice.status, invoice.status_display) : App.badge("draft", "New");
     App.$("#inv-date").textContent = "Bill date: " + App.date(invoice ? invoice.date : App.today());
     renderRows();
     lockCustomer(!!(invoice && invoice.items.length) || paid());
-    App.$("#add-row").classList.toggle("hidden", paid());
+    App.$("#add-bar").classList.toggle("hidden", paid());
     App.$("#save").disabled = paid();
     App.$("#delete-bill").classList.toggle("hidden", !invoice || paid());
     if (invoice && window.location.pathname !== "/billing/" + invoice.number + "/") history.replaceState(null, "", "/billing/" + invoice.number + "/");
@@ -356,33 +443,36 @@
   async function init() {
     try {
       meta = await App.api("/api/invoices/meta/");
-      App.setOptions("#dl-ids", meta.customers.map((c) => ({ value: c.id, label: c.name })));
+      App.setOptions("#dl-ids", meta.customers.map((c) => ({ value: c.code, label: c.name })));
       App.setOptions("#dl-names", meta.customers.map((c) => c.name));
       App.setOptions("#dl-hsn", meta.hsn_codes);
       if (number) {
         invoice = await App.api("/api/invoices/" + number + "/");
-        App.fillForm(cf, Object.assign({}, invoice, { customer: invoice.customer || "" }));
+        App.fillForm(cf, Object.assign({}, invoice, { customer: invoice.customer || "", customer_code: invoice.customer_code || "" }));
         rows = invoice.items.map(fromItem);
         await loadBillable();
       }
-      if (!rows.length && !paid()) rows.push(blankRow());
-      renderAll();
+      renderAll();  // adds the empty line at the end
     } catch (err) { App.fail(err); }
   }
 
-  C("customer").addEventListener("change", () => fillCustomer(meta.customers.find((c) => String(c.id) === C("customer").value.trim())));
+  C("customer_code").addEventListener("change", () => {
+    const c = App.byCode(meta.customers, C("customer_code").value);
+    if (c) fillCustomer(c); else if (!C("customer_code").value.trim()) C("customer").value = "";
+  });
   C("customer_name").addEventListener("change", () => fillCustomer(meta.customers.find((c) => c.name.toLowerCase() === C("customer_name").value.trim().toLowerCase())));
+  // "+ Add line" goes to the empty line at the end (there is always one), so a long bill needs no scrolling back up
   App.$("#add-row").onclick = () => {
-    rows.push(blankRow()); renderRows();
-    const sel = tbody.querySelector("tr:last-child select[data-f=order]"); if (sel) sel.focus();
+    const tail = rows[rows.length - 1];
+    if (!tail || !isBlank(tail)) renderRows();
+    focusRow(rows[rows.length - 1]);
   };
 
   async function saveBill() {
     if (paid()) return invoice;
-    // unsaved lines first (empty new lines are skipped)
+    // unsaved lines first; empty lines that were never saved are skipped (they are not saved or printed)
     for (const r of rows.slice()) {
-      const empty = !r.id && !r.order && !r.instant && FIELDS.every((f) => String(r[f]).trim() === "");
-      if (empty) { rows = rows.filter((x) => x !== r); continue; }
+      if (isBlank(r)) continue;
       if (r.dirty || !r.id) await saveRow(r);
     }
     if (!invoice || !invoice.items.length) throw new Error("Add at least one item before saving the bill.");
@@ -402,7 +492,7 @@
   (function billPicker() {
     const input = App.$("#open-no"), list = App.$("#bp-list"), MAX = 60;
     let bills = null, shown = [], active = -1;
-    const label = (b) => "#" + b.number + " – " + b.customer_name;
+    const label = (b) => (b.code || b.number) + " – " + b.customer_name;
     async function load() {
       if (bills) return bills;
       bills = await App.api("/api/invoices/");
@@ -412,7 +502,11 @@
     function matches(b, q) {
       if (!q) return true;
       q = q.replace(/^#/, "").toLowerCase();
-      if (/^\d+$/.test(q)) return String(b.number).startsWith(q) || (q.length >= 4 && (b.customer_phone || "").includes(q));
+      const code = String(b.code || b.number).toLowerCase();
+      if (code.includes(q)) return true;
+      const typed = q.match(/^([a-z]*)\s*[-\/ ]?\s*0*(\d+)$/), own = code.match(/(\d+)$/);
+      if (typed && own && String(parseInt(own[1], 10)).startsWith(String(parseInt(typed[2], 10))) && (!typed[1] || code.startsWith(typed[1]))) return true;
+      if (/^\d+$/.test(q)) return q.length >= 4 && (b.customer_phone || "").includes(q);
       return (b.customer_name || "").toLowerCase().includes(q) || (b.customer_phone || "").includes(q) || App.date(b.date).includes(q);
     }
     function draw() {
@@ -423,7 +517,7 @@
       const current = invoice ? invoice.number : null;
       list.innerHTML = shown.map((b, i) =>
         '<li role="option" id="bp-' + b.number + '" data-i="' + i + '" class="' + (i === active ? "active " : "") + (b.number === current ? "current" : "") + '">' +
-        '<span class="bp-no">#' + b.number + '</span><span class="bp-name">' + App.esc(b.customer_name) + "</span>" +
+        '<span class="bp-no">' + App.esc(b.code || b.number) + '</span><span class="bp-name">' + App.esc(b.customer_name) + "</span>" +
         App.badge(b.status, b.status_display) +
         '<span class="bp-meta">' + App.date(b.date) + " · ₹ " + App.money(b.total) + (b.customer_phone ? " · " + App.esc(b.customer_phone) : "") + "</span></li>").join("") +
         (found.length > MAX ? '<li class="bp-more">Showing the latest ' + MAX + " of " + found.length + " – type to narrow the list.</li>" : "") +
@@ -460,20 +554,21 @@
     document.addEventListener("click", (e) => { if (!e.target.closest("#bill-picker")) close(); });
     App.$("#open-btn").onclick = async () => {
       const typed = input.value.trim().replace(/^#/, "");
-      if (/^\d+$/.test(typed)) { window.location = "/billing/" + typed + "/"; return; }  // a bill number typed in full
+      try { await load(); } catch (err) { App.fail(err); return; }
+      // a bill number typed in full ("INV-0012", "12"), or "INV-0012 – Customer" left in the box after choosing
+      const exact = App.byCode(bills, typed.split(" – ")[0]);
+      if (exact && (/^[#A-Za-z]*\s*[-\/ ]?\s*\d+$/.test(typed) || typed.includes(" – "))) { go(exact); return; }
       if (!list.hidden && active >= 0 && shown[active]) { go(shown[active]); return; }
-      const picked = typed.match(/^(\d+) – /);  // "#12 – Customer" left in the box after choosing
-      if (picked) { window.location = "/billing/" + picked[1] + "/"; return; }
       await open();
       App.fail(new Error("Choose a bill from the list, or type its number."));
     };
   })();
   App.$("#delete-bill").onclick = async () => {
-    if (!(await App.confirmBox("Delete bill " + invoice.number + "? Its orders will go back to billing.", { danger: true, okText: "Delete Bill" }))) return;
+    if (!(await App.confirmBox("Delete bill " + (invoice.code || invoice.number) + "? Its orders will go back to billing.", { danger: true, okText: "Delete Bill" }))) return;
     try { const r = await App.api("/api/invoices/" + invoice.number + "/", { method: "DELETE" }); App.ok(r.detail); setTimeout(() => { window.location = "/billing/new/"; }, 600); }
     catch (err) { App.fail(err); }
   };
-  window.addEventListener("beforeunload", (e) => { if (rows.some((r) => r.dirty)) { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("beforeunload", (e) => { if (rows.some(isUnsaved)) { e.preventDefault(); e.returnValue = ""; } });
   init();
 })();
 </script>

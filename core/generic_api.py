@@ -2,8 +2,8 @@
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from . import numbering
 from .api_utils import IsOffice, error, search_filter
-from .models import Counter
 
 
 class ListCreateAPI(APIView):
@@ -72,10 +72,10 @@ class DetailAPI(APIView):
 class NextIdAPI(APIView):
     permission_classes = [IsOffice]
     model = None
-    counter_name = None
+    counter_name = None  # also the name of the numbering series
 
     def get(self, request):
-        return Response({"next_id": Counter.peek(self.counter_name, self.model)})
+        return Response({"next_code": numbering.peek(self.counter_name)})
 
 
 class DistinctValuesAPI(APIView):

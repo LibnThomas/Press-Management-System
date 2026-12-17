@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from core import offline
 from core import views as v
 
 ADMIN = {"Admin"}
@@ -10,6 +11,10 @@ urlpatterns = [
     path("api/", include("config.api_urls")),
 
     path("login/", v.LoginPage.as_view(), name="login"),
+    # the app's own page when it can't be reached (instead of the browser's or Cloudflare's), see core/offline.py
+    path("sw.js", offline.service_worker, name="service-worker"),
+    path("offline/", offline.offline_page, name="offline"),
+    path("healthz", offline.healthz, name="healthz"),
     path("", v.page("dashboard.html"), name="dashboard"),
 
     # customers
@@ -22,6 +27,7 @@ urlpatterns = [
     path("orders/<int:pk>/", v.page("orders/form.html"), name="order-edit"),
     path("orders/monitor/", v.page("orders/monitor.html"), name="order-monitor"),
     path("orders/list/", v.page("orders/list.html"), name="order-list"),
+    path("orders/tracker/", v.page("orders/tracker.html"), name="order-tracker"),
     path("orders/copy/", v.page("orders/copy.html"), name="order-copy"),
     path("orders/delete/", v.page("orders/delete.html"), name="order-delete"),
     path("quotes/", v.page("orders/quotes.html"), name="quotes"),
@@ -79,6 +85,7 @@ urlpatterns = [
     path("master/modules/", v.MasterPage.as_view(template_name="master/modules.html"), name="master-modules"),
     path("master/backups/", v.MasterPage.as_view(template_name="master/backups.html"), name="master-backups"),
     path("master/theme/", v.MasterPage.as_view(template_name="master/theme.html"), name="master-theme"),
+    path("master/numbering/", v.MasterPage.as_view(template_name="master/numbering.html"), name="master-numbering"),
     path("company/logo/", v.company_image, {"kind": "logo"}, name="company-logo"),
     path("company/icon/", v.company_image, {"kind": "icon"}, name="company-icon"),
 ]

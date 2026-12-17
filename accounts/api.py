@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api_utils import IsAdminRole, error, search_filter, user_role
-from core.models import Counter
+from core import numbering
 
 from .models import Employee
 from .serializers import EmployeeSerializer
@@ -62,7 +62,7 @@ class EmployeeListAPI(APIView):
     def get(self, request):
         qs = Employee.objects.select_related("user")
         qs = search_filter(qs, request.query_params.get("search"),
-                           ["name", "phone", "email", "department", "user__username"])
+                           ["code", "name", "phone", "email", "department", "user__username"])
         return Response(EmployeeSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -76,7 +76,7 @@ class EmployeeNextIdAPI(APIView):
     permission_classes = [IsAdminRole]
 
     def get(self, request):
-        return Response({"next_id": Counter.peek("employee", Employee)})
+        return Response({"next_code": numbering.peek("employee")})
 
 
 class EmployeeDetailAPI(APIView):

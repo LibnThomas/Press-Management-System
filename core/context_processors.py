@@ -4,7 +4,7 @@ from .api_utils import OFFICE_ROLES, ROLE_ADMIN, user_role
 from .models import CompanyProfile, SystemConfig, builtin_image
 from .modules import disabled_keys, is_master, page_rules
 from .subscription import browser_rules, request_state
-from .themes import CUSTOM, custom_css
+from .themes import CUSTOM, brand_colours, custom_css
 from .themes import clean as clean_theme
 
 
@@ -51,6 +51,7 @@ def app_context(request):
     return {
         "csrf_cookie_name": settings.CSRF_COOKIE_NAME,  # read by app.js for the X-CSRFToken header
         "theme": theme,
+        "brand": brand_colours(config) if config else None,  # error pages carry their own styles
         # the master's own colours: CSS made only from checked #rrggbb values
         "theme_css": custom_css({"sidebar": config.custom_sidebar, "primary": config.custom_primary,
                                  "accent": config.custom_accent}) if theme == CUSTOM else "",

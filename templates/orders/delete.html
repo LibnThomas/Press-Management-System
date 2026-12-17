@@ -5,7 +5,7 @@
 <div class="page-head"><h1>Delete an Order</h1></div>
 <div class="card">
   <div class="card-title">Existing orders <span class="sub">open (pending or processing) orders only</span></div>
-  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by ID, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
+  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by number, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
   <div id="table"></div>
 </div>
 {% endblock %}
@@ -18,7 +18,7 @@
       App.renderTable(App.$("#table"), {
         rows: d.results, empty: "No open orders.",
         columns: [
-          { key: "id", label: "ID" }, { key: "customer_name", label: "Name" }, { key: "customer_phone", label: "Phone" },
+          { key: "code", label: "Order No", cls: "nowrap" }, { key: "customer_name", label: "Name" }, { key: "customer_phone", label: "Phone" },
           { label: "Order Date", render: (r) => App.date(r.order_date) },
           { label: "DTP", render: (r) => App.badge(r.dtp_status, r.dtp_status_display) },
           { label: "Printing", render: (r) => App.badge(r.printing_status, r.printing_status_display) },
@@ -28,7 +28,7 @@
           { label: "", render: () => '<div class="row-actions"><button class="btn sm danger" data-action="delete">Delete</button></div>' },
         ],
         onAction: async (action, r) => {
-          if (!(await App.confirmBox("Do you want to delete order " + r.id + " (" + r.job_title + ")?\nIts production records, delivery and bill line will also be removed.", { danger: true, okText: "Delete" }))) return;
+          if (!(await App.confirmBox("Do you want to delete order " + r.code + " (" + r.job_title + ")?\nIts production records, delivery and bill line will also be removed.", { danger: true, okText: "Delete" }))) return;
           try { const res = await App.api("/api/orders/" + r.id + "/", { method: "DELETE" }); App.ok(res.detail); load(); }
           catch (err) { App.fail(err); }
         },

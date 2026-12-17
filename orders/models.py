@@ -2,6 +2,7 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from core import numbering
 from core.models import Counter
 
 PENDING = "pending"
@@ -48,6 +49,8 @@ class Order(models.Model):
     KIND_CHOICES = [(KIND_STANDARD, "Work Order"), (KIND_MAGAZINE, "Magazine")]
 
     id = models.PositiveIntegerField("Work order no", primary_key=True, editable=False)
+    code = models.CharField("No", max_length=24, unique=True, null=True, blank=True, editable=False)  # WO-0031, or QT-0007 for a quote
+    quote_code = models.CharField("From quote", max_length=24, blank=True, editable=False)  # a placed quote's QT number
     kind = models.CharField(max_length=10, choices=KIND_CHOICES, default=KIND_STANDARD)
     is_quote = models.BooleanField(default=False)
 
@@ -85,11 +88,12 @@ class Order(models.Model):
         ordering = ["-id"]
 
     def __str__(self):
-        return f"#{self.id} {self.job_title}"
+        return f"{self.code or self.id} {self.job_title}"
 
     def save(self, *args, **kwargs):
         if not self.id:
             self.id = Counter.take("order", Order)
+        numbering.stamp(self, "quote" if self.is_quote else "order", kwargs)
         super().save(*args, **kwargs)
 
     @property

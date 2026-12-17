@@ -7,7 +7,7 @@
   <div class="actions"><a class="btn" href="/orders/new/?quote=1">+ New Quote</a><a class="btn secondary" href="/orders/new/?kind=magazine&quote=1">+ Magazine Quote</a></div>
 </div>
 <div class="card">
-  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by ID, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
+  <div class="toolbar"><input type="search" class="search" id="search" placeholder="Search by number, name or phone"><button class="btn secondary" id="refresh">Refresh</button></div>
   <div id="table"></div>
   <p class="muted small mb-0 mt-1">Open a quote to edit it or place it as a work order.</p>
 </div>
@@ -21,9 +21,9 @@
       App.renderTable(App.$("#table"), {
         rows: d.results, empty: "No quotes.",
         columns: [
-          { key: "id", label: "Order ID" },
+          { key: "code", label: "Quote No", cls: "nowrap" },
           { label: "Order Name", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") },
-          { key: "customer", label: "Customer ID" }, { key: "customer_name", label: "Customer Name" },
+          { key: "customer_code", label: "Customer No", cls: "nowrap" }, { key: "customer_name", label: "Customer Name" },
           { key: "customer_phone", label: "Phone No" }, { key: "description", label: "Description" },
           { label: "Amount", num: true, render: (r) => App.money(r.total) },
         ],

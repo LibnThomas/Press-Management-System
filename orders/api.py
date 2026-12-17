@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -5,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api_utils import OFFICE_ROLES, IsOffice, error, search_filter, user_role
-from core.models import Counter
+from core import numbering
 from customers.models import Customer
 from suppliers.models import PaperCatalog, PaperSupplier, PrintingProvider
 
@@ -13,7 +15,7 @@ from .models import (FINISHED, INKS, OPERATIONS, PARTIAL, PENDING, PLATES, START
                      DeliveryEntry, Order, PrintSection, WorkLog)
 from .serializers import (DeliverySerializer, OrderRowSerializer, OrderSerializer, WorkLogSerializer)
 
-ORDER_SEARCH_FIELDS = ["id", "customer__id", "customer_name", "customer_phone", "job_title"]
+ORDER_SEARCH_FIELDS = ["code", "quote_code", "customer__code", "customer_name", "customer_phone", "job_title"]
 
 # Lists used by the Production Monitor, reports and other screens.
 ORDER_VIEWS = {
@@ -34,6 +36,105 @@ def order_queryset(view_name="all", quotes=False):
     if not quotes:
         qs = qs.filter(ORDER_VIEWS.get(view_name, ORDER_VIEWS["all"])[1])
     return qs.select_related("customer")
+
+
+# ------------------------------------------------------------------ Order Tracker
+TRACKER_STATUS = {
+    "active": Q(status__in=[PENDING, "processing"]),  # what the dashboard counts as active works
+    "pending": Q(status=PENDING),
+    "processing": Q(status="processing"),
+    "finished": Q(status=FINISHED),
+    "admin": Q(status="admin"),
+}
+TRACKER_SORT = {
+    "delivery": ("delivery_date", "id"),
+    "-delivery": ("-delivery_date", "-id"),
+    "newest": ("-id",),
+    "oldest": ("id",),
+}
+TRACKER_LIMIT = 500
+
+
+def _iso_date(value):
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def tracker_queryset(params, today=None):
+    """Work orders matching the Order Tracker filters (every filter is optional):
+
+    q         order no. (WO-0031 or 31), customer no., name, phone or job title
+    status    active | pending | processing | finished | admin
+    due       overdue | today | tomorrow | week   (by delivery date, counted from today)
+    date      delivery (default) | order, with from / to = YYYY-MM-DD
+    dtp, printing, binding   pending | started | finished
+    delivery  pending | partial | finished
+    billing   unbilled | billed | paid
+    kind      standard | magazine
+    """
+    today = today or timezone.localdate()
+    qs = Order.objects.filter(is_quote=False)
+    status = params.get("status", "")
+    if status in TRACKER_STATUS:
+        qs = qs.filter(TRACKER_STATUS[status])
+    field = "order_date" if params.get("date") == "order" else "delivery_date"
+    due = params.get("due", "")
+    start = end = None
+    if due == "overdue":
+        end = today - timedelta(days=1)
+    elif due == "today":
+        start = end = today
+    elif due == "tomorrow":
+        start = end = today + timedelta(days=1)
+    elif due == "week":
+        start, end = today, today + timedelta(days=6)
+    else:
+        start, end = _iso_date(params.get("from")), _iso_date(params.get("to"))
+    if due in ("overdue", "today", "tomorrow", "week"):
+        field = "delivery_date"
+    if start:
+        qs = qs.filter(**{f"{field}__gte": start})
+    if end:
+        qs = qs.filter(**{f"{field}__lte": end})
+    for stage in ("dtp", "printing", "binding"):
+        if params.get(stage) in (PENDING, STARTED, FINISHED):
+            qs = qs.filter(**{f"{stage}_status": params.get(stage)})
+    if params.get("delivery") in (PENDING, PARTIAL, FINISHED):
+        qs = qs.filter(delivery_status=params.get("delivery"))
+    billing = params.get("billing")
+    if billing == "unbilled":
+        qs = qs.filter(payment_status=PENDING, invoice_item__isnull=True)
+    elif billing == "billed":
+        qs = qs.filter(payment_status=PENDING, invoice_item__isnull=False)
+    elif billing == "paid":
+        qs = qs.filter(payment_status=FINISHED)
+    if params.get("kind") in (Order.KIND_STANDARD, Order.KIND_MAGAZINE):
+        qs = qs.filter(kind=params.get("kind"))
+    return search_filter(qs, params.get("q"), ORDER_SEARCH_FIELDS)
+
+
+class OrderTrackerAPI(APIView):
+    """GET work orders for the Order Tracker page (filters: see tracker_queryset; sort = newest | oldest |
+    delivery | -delivery). Returns the first 500 and the total."""
+
+    permission_classes = [IsOffice]
+
+    def get(self, request):
+        today = timezone.localdate()
+        qs = tracker_queryset(request.query_params, today)
+        total = qs.count()
+        order = TRACKER_SORT.get(request.query_params.get("sort"), TRACKER_SORT["newest"])
+        rows = list(qs.select_related("customer", "invoice_item__invoice").order_by(*order)[:TRACKER_LIMIT])
+        data = OrderRowSerializer(rows, many=True).data
+        for row, order_obj in zip(data, rows):
+            item = getattr(order_obj, "invoice_item", None)
+            row["invoice"] = item.invoice_id if item else None
+            row["invoice_code"] = item.invoice.code if item else None
+            row["overdue"] = bool(order_obj.delivery_date and order_obj.delivery_date < today
+                                  and order_obj.status in (PENDING, "processing"))
+        return Response({"total": total, "shown": len(rows), "today": today, "results": data})
 
 
 class OrderListAPI(APIView):
@@ -63,7 +164,8 @@ class OrderNextIdAPI(APIView):
     permission_classes = [IsOffice]
 
     def get(self, request):
-        return Response({"next_id": Counter.peek("order", Order), "today": timezone.localdate()})
+        return Response({"next_code": numbering.peek("order"), "next_quote_code": numbering.peek("quote"),
+                         "today": timezone.localdate()})
 
 
 class OrderLookupsAPI(APIView):
@@ -77,7 +179,7 @@ class OrderLookupsAPI(APIView):
                         .values_list(field, flat=True).distinct())
 
         return Response({
-            "customers": list(Customer.objects.values("id", "name", "phone", "address", "email", "gstin")),
+            "customers": list(Customer.objects.values("id", "code", "name", "phone", "address", "email", "gstin")),
             "paper_families": distinct(PaperCatalog, "family"),
             "papers": distinct(PaperCatalog, "paper"),
             "catalog": list(PaperCatalog.objects.values("family", "paper")),
@@ -144,7 +246,7 @@ class OrderProgressAPI(APIView):
         item = getattr(order, "invoice_item", None)
         bill = None
         if item:
-            bill = {"number": item.invoice.number, "date": item.invoice.date,
+            bill = {"number": item.invoice.number, "code": item.invoice.code, "date": item.invoice.date,
                     "status": item.invoice.get_status_display()}
         return Response({
             "order": OrderRowSerializer(order).data,
@@ -172,7 +274,7 @@ class OrderAdminFinishAPI(APIView):
         order.status = "admin"
         order.save()
         order.check_completed()
-        return Response({"detail": f"Order {order.id} has been finished by admin.",
+        return Response({"detail": f"Order {order.code} has been finished by admin.",
                          "order": OrderRowSerializer(order).data})
 
 
@@ -213,11 +315,11 @@ class ProductionAPI(ProductionMixin, APIView):
         finished = list(logs.filter(status=FINISHED)[:100])
         details = {}
         for o in list(waiting) + [log.order for log in started + finished]:
-            details[o.id] = {"id": o.id, "customer_name": o.customer_name, "customer_phone": o.customer_phone,
+            details[o.id] = {"id": o.id, "code": o.code, "customer_name": o.customer_name, "customer_phone": o.customer_phone,
                              "job_title": o.job_title, "copies": o.copies, "delivery_date": o.delivery_date,
                              "description": o.description}
         return Response({
-            "waiting": [{"id": o.id, "job_title": o.job_title, "copies": o.copies,
+            "waiting": [{"id": o.id, "code": o.code, "job_title": o.job_title, "copies": o.copies,
                          "delivery_date": o.delivery_date, "customer_name": o.customer_name} for o in waiting],
             "started": WorkLogSerializer(started, many=True).data,
             "finished": WorkLogSerializer(finished, many=True).data,

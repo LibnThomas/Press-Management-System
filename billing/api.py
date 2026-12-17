@@ -5,8 +5,8 @@ from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core import numbering
 from core.api_utils import IsOffice, error, search_filter, to_decimal
-from core.models import Counter
 from customers.models import Customer
 from orders.models import FINISHED, PENDING, Order
 
@@ -55,7 +55,7 @@ class InvoiceListAPI(APIView):
         if date_to:
             qs = qs.filter(date__lte=date_to)
         qs = search_filter(qs, request.query_params.get("search"),
-                           ["number", "customer_name", "customer_phone", "date"])
+                           ["code", "customer__code", "customer_name", "customer_phone", "date"])
         return Response(InvoiceRowSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -77,10 +77,10 @@ class InvoiceMetaAPI(APIView):
         hsn = (InvoiceItem.objects.exclude(hsn_code="").order_by("hsn_code")
                .values_list("hsn_code", flat=True).distinct())
         return Response({
-            "next_number": Counter.peek("invoice", Invoice, "number"),
+            "next_code": numbering.peek("invoice"),
             "next_instant_ref": InstantCounter.peek(),
             "hsn_codes": list(hsn),
-            "customers": list(Customer.objects.values("id", "name", "phone", "address", "email", "gstin")),
+            "customers": list(Customer.objects.values("id", "code", "name", "phone", "address", "email", "gstin")),
         })
 
 
@@ -94,7 +94,7 @@ class BillableOrdersAPI(APIView):
         qs = Order.objects.filter(is_quote=False, payment_status=PENDING, invoice_item__isnull=True)
         if customer:
             qs = qs.filter(customer_id=customer)
-        rows = [{"id": o.id, "job_title": o.job_title, "copies": o.copies, "rate": o.rate, "total": o.total,
+        rows = [{"id": o.id, "code": o.code, "job_title": o.job_title, "copies": o.copies, "rate": o.rate, "total": o.total,
                  "description": o.description} for o in qs.order_by("id")]
         return Response(rows)
 
@@ -161,9 +161,9 @@ def _order_for(invoice, data, item=None):
         return None, "Select the order number."
     billed = InvoiceItem.objects.filter(order=order).exclude(pk=item.pk if item else None).first()
     if billed and billed.invoice_id != invoice.number:
-        return None, f"Order {order.id} is already billed on invoice {billed.invoice_id}."
+        return None, f"Order {order.code} is already billed on invoice {billed.invoice.code}."
     if billed and item is not None:
-        return None, f"Order {order.id} is already on this bill."
+        return None, f"Order {order.code} is already on this bill."
     return order, None
 
 
@@ -207,7 +207,7 @@ class InvoiceItemsAPI(APIView):
             if message:
                 return error(message)
             item = InvoiceItem.objects.filter(order=order).first()
-            reference = str(order.id)
+            reference = order.code
 
         item = item or InvoiceItem(invoice=invoice, order=order, reference=reference)
         _fill_item(item, data)
@@ -247,7 +247,7 @@ class InvoiceItemDetailAPI(APIView):
                 return error(message)
             _release(item.order)
             item.order = order
-            item.reference = str(order.id)
+            item.reference = order.code
         _fill_item(item, data)
         item.save()
         invoice.recalculate()
@@ -308,7 +308,7 @@ class InvoicePayAPI(APIView):
             order.payment_status = FINISHED
             order.save(update_fields=["payment_status", "updated_at"])
             order.check_completed()
-        return Response({"detail": f"Payment for bill {invoice.number} has been recorded.",
+        return Response({"detail": f"Payment for bill {invoice.code} has been recorded.",
                          "invoice": InvoiceSerializer(invoice).data})
 
 
@@ -317,7 +317,7 @@ class EstimateListAPI(APIView):
     permission_classes = [IsOffice]
 
     def get(self, request):
-        qs = search_filter(Estimate.objects.all(), request.query_params.get("search"), ["id", "party_name"])
+        qs = search_filter(Estimate.objects.all(), request.query_params.get("search"), ["code", "party_name"])
         return Response(EstimateSerializer(qs[:200], many=True).data)
 
     def post(self, request):

@@ -34,13 +34,13 @@
       const q = "?family=" + encodeURIComponent(App.$("#family").value) + "&paper=" + encodeURIComponent(App.$("#paper").value) + "&search=" + encodeURIComponent(App.$("#search").value);
       const rows = await App.api("/api/suppliers/paper/" + q);
       const del = App.rowDelete({
-        what: "paper product", id: (r) => r.id, url: (r) => "/api/suppliers/paper/" + r.id + "/", done: () => { lookups(); load(); },
+        what: "paper product", id: (r) => r.code, url: (r) => "/api/suppliers/paper/" + r.id + "/", done: () => { lookups(); load(); },
         name: (r) => [r.paper, r.gsm ? r.gsm + " GSM" : ""].filter(Boolean).join(" "),
         warning: (r) => "Only this product is deleted; the supplier \u201c" + r.name + "\u201d stays.",
       });
       App.renderTable(App.$("#table"), {
         rows, empty: "No paper suppliers found.", onAction: del.onAction,
-        columns: [{ key: "supplier_id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "id", label: "Product ID" },
+        columns: [{ key: "supplier_code", label: "Supplier No", cls: "nowrap" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "code", label: "Paper No", cls: "nowrap" },
           { key: "family", label: "Family" }, { key: "paper", label: "Paper" }, { key: "gsm", label: "GSM" }, { key: "unit", label: "Unit" },
           { label: "Rate", num: true, render: (r) => App.money(r.cost) }, { key: "note", label: "Description" }, del.column],
         onRowClick: (r) => { window.location = "/suppliers/paper/" + r.id + "/"; },

@@ -8,7 +8,7 @@
 </div>
 <div class="card">
   <div class="toolbar">
-    <input type="search" class="search" id="search" placeholder="Search by ID, name or phone">
+    <input type="search" class="search" id="search" placeholder="Search by number, name or phone">
     <button class="btn secondary" id="refresh">Refresh</button>
   </div>
   <div id="table"></div>
@@ -24,7 +24,7 @@
       App.renderTable(App.$("#table"), {
         rows, empty: "No customers yet.",
         columns: [
-          { key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "address", label: "Address" },
+          { key: "code", label: "Customer No", cls: "nowrap" }, { key: "name", label: "Name" }, { key: "address", label: "Address" },
           { key: "phone", label: "Phone No" }, { key: "email", label: "Email" }, { key: "gstin", label: "GSTIN" },
         ],
         onRowClick: (r) => { window.location = "/customers/" + r.id + "/"; },

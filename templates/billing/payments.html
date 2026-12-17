@@ -19,7 +19,7 @@
 <script>
 (function () {
   const cols = (extra) => [
-    { key: "number", label: "Invoice No" }, { key: "customer_name", label: "Customer" },
+    { key: "code", label: "Invoice No", cls: "nowrap" }, { key: "customer_name", label: "Customer" },
     { label: "Date", render: (r) => App.date(r.date) }, { label: "Amount", num: true, render: (r) => App.money(r.total) },
   ].concat(extra || []);
   async function load() {
@@ -32,7 +32,7 @@
         columns: cols([{ label: "", render: () => '<div class="row-actions"><button class="btn sm success" data-action="pay">Received</button></div>' }]),
         onRowClick: (r) => { window.location = "/billing/" + r.number + "/"; },
         onAction: async (a, r) => {
-          if (!(await App.confirmBox("Are you sure you want to finish the bill payment of invoice " + r.number + " (₹" + App.money(r.total) + ")?\nMake sure you have received the amount.", { okText: "Payment Received" }))) return;
+          if (!(await App.confirmBox("Are you sure you want to finish the bill payment of invoice " + r.code + " (₹" + App.money(r.total) + ")?\nMake sure you have received the amount.", { okText: "Payment Received" }))) return;
           try { const res = await App.api("/api/invoices/" + r.number + "/pay/", { method: "POST" }); App.ok(res.detail); load(); }
           catch (err) { App.fail(err); }
         },

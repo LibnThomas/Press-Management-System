@@ -1,6 +1,7 @@
 from django.db import transaction
 from rest_framework import serializers
 
+from core import numbering
 from customers.models import Customer
 
 from .models import Delivery, DeliveryEntry, Order, PrintSection, WorkLog
@@ -23,17 +24,19 @@ class OrderSerializer(serializers.ModelSerializer):
     customer = serializers.PrimaryKeyRelatedField(queryset=Customer.objects.all(), required=False, allow_null=True)
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    customer_code = serializers.CharField(source="customer.code", read_only=True, default=None)
 
     class Meta:
         model = Order
         fields = [
-            "id", "kind", "kind_display", "is_quote", "customer", "customer_name", "customer_address",
+            "id", "code", "quote_code", "kind", "kind_display", "is_quote", "customer", "customer_code",
+            "customer_name", "customer_address",
             "customer_phone", "customer_email", "job_title", "order_date", "delivery_date", "copies", "rate",
             "total", "description", "finish_format", "inks", "operations", "status", "status_display",
             "payment_status", "dtp_status", "printing_status", "binding_status", "delivery_status",
             "sections", "created_at",
         ]
-        read_only_fields = ["id", "status", "payment_status", "dtp_status", "printing_status",
+        read_only_fields = ["id", "code", "quote_code", "status", "payment_status", "dtp_status", "printing_status",
                             "binding_status", "delivery_status", "created_at"]
 
     def validate_operations(self, value):
@@ -89,8 +92,11 @@ class OrderSerializer(serializers.ModelSerializer):
         for key, value in validated_data.items():
             setattr(instance, key, value)
         if placing:
-            # quote becomes a real order: production starts from scratch
+            # quote becomes a real order: production starts from scratch, and it gets a work order
+            # number (WO-…); the quote's number (QT-…) is kept with it
             instance.status = "pending"
+            instance.quote_code = instance.code or ""
+            instance.code = numbering.issue("order")
         instance.save()
         if sections is not None:
             self._save_sections(instance, sections)
@@ -107,11 +113,13 @@ class OrderRowSerializer(serializers.ModelSerializer):
     binding_status_display = serializers.CharField(source="get_binding_status_display", read_only=True)
     delivery_status_display = serializers.CharField(source="get_delivery_status_display", read_only=True)
     kind_display = serializers.CharField(source="get_kind_display", read_only=True)
+    customer_code = serializers.CharField(source="customer.code", read_only=True, default=None)
 
     class Meta:
         model = Order
         fields = [
-            "id", "kind", "kind_display", "is_quote", "customer", "customer_name", "customer_phone",
+            "id", "code", "quote_code", "kind", "kind_display", "is_quote", "customer", "customer_code",
+            "customer_name", "customer_phone",
             "customer_address", "job_title", "order_date", "delivery_date", "copies", "total", "description",
             "status", "status_display", "payment_status", "payment_status_display", "dtp_status",
             "dtp_status_display", "printing_status", "printing_status_display", "binding_status",
@@ -122,11 +130,13 @@ class OrderRowSerializer(serializers.ModelSerializer):
 class WorkLogSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     employee_id = serializers.IntegerField(source="employee.id", read_only=True, default=None)
+    employee_code = serializers.CharField(source="employee.code", read_only=True, default=None)
     job_title = serializers.CharField(source="order.job_title", read_only=True)
+    order_code = serializers.CharField(source="order.code", read_only=True, default=None)
 
     class Meta:
         model = WorkLog
-        fields = ["id", "order", "job_title", "section", "employee_id", "employee_name", "status",
+        fields = ["id", "order", "order_code", "job_title", "section", "employee_id", "employee_code", "employee_name", "status",
                   "status_display", "started_at", "finished_at"]
 
 

@@ -126,14 +126,17 @@
     document.addEventListener("keydown", function (e) {
       if ((e.ctrlKey || e.metaKey) && (e.key === "p" || e.key === "P")) { e.preventDefault(); doPrint(); }
     });
-    // shrink the A4 page to the width of the screen when the screen is narrower than A4
-    var stage = document.querySelector(".pp-stage"), sheet = document.querySelector(".sheet");
+    // shrink the A4 page(s) to the width of the screen when the screen is narrower than A4
+    var stage = document.querySelector(".pp-stage");
     function fitSheet() {
-      if (!stage || !sheet) return;
-      sheet.style.zoom = "";
-      var room = stage.clientWidth - 2, width = sheet.offsetWidth;
-      if (width > room && room > 0) sheet.style.zoom = String(Math.max(0.35, room / width));
+      if (!stage) return;
+      stage.querySelectorAll(".sheet").forEach(function (sheet) {
+        sheet.style.zoom = "";
+        var room = stage.clientWidth - 2, width = sheet.offsetWidth;
+        if (width > room && room > 0) sheet.style.zoom = String(Math.max(0.35, room / width));
+      });
     }
+    PressPrint.fit = fitSheet;  // a page that builds its own sheets calls this afterwards
     fitSheet();
     window.addEventListener("resize", fitSheet);
     window.addEventListener("load", fitSheet);

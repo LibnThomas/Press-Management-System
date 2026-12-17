@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1 id="heading">New Work Order</h1>
-    <div class="muted">Work Order No: <strong id="order-no">–</strong> <span id="kind-badges"></span></div>
+    <div class="muted"><span id="order-no-label">Work Order No</span>: <strong id="order-no">–</strong> <span id="kind-badges"></span></div>
   </div>
   <div class="actions">
     <a class="btn secondary" href="/calculator/" target="_blank">Print Estimator</a>
@@ -18,7 +18,7 @@
     <div class="card mb-0">
       <div class="card-title">Customer Details <a class="small" href="/customers/new/" target="_blank">+ New customer</a></div>
       <div class="grid grid-2">
-        <div class="field"><label>Customer ID</label><input name="customer" list="dl-cust-ids" id="cust-id" inputmode="numeric"></div>
+        <div class="field"><label>Customer No</label><input name="customer_code" list="dl-cust-ids" id="cust-id" autocomplete="off"><input type="hidden" name="customer"></div>
         <div class="field"><label>Name *</label><input name="customer_name" list="dl-cust-names" id="cust-name" required></div>
         <div class="field span-2"><label>Address</label><input name="customer_address"></div>
         <div class="field"><label>Phone No</label><input name="customer_phone" inputmode="tel"></div>
@@ -148,6 +148,7 @@
   function payload() {
     const d = App.readForm(form);
     d.customer = d.customer ? parseInt(d.customer, 10) || null : null;
+    delete d.customer_code;
     d.copies = parseInt(d.copies || 0, 10) || 0;
     d.rate = App.round2(d.rate); d.total = App.round2(d.total);
     d.delivery_date = d.delivery_date || null;
@@ -172,14 +173,17 @@
     show("#quote-btn", !isEdit && !isQuote);
     if (isEdit) App.$("#print-link").href = "/print/work-order/" + order.id + "/";
     const title = (isQuote ? "Quote" : (kind === "magazine" ? "Magazine Work Order" : "Work Order"));
-    App.$("#heading").textContent = (isEdit ? "" : "New ") + title + (isEdit ? " #" + order.id : "");
+    App.$("#heading").textContent = (isEdit ? "" : "New ") + title + (isEdit ? " " + order.code : "");
+    App.$("#order-no-label").textContent = isQuote ? "Quote No" : "Work Order No";
+    if (isEdit) App.$("#order-no").textContent = order.code + (order.quote_code ? " (from quote " + order.quote_code + ")" : "");
+    else if (nextCodes) App.$("#order-no").textContent = isQuote ? nextCodes.next_quote_code : nextCodes.next_code;
     App.$("#kind-badges").innerHTML = (kind === "magazine" ? App.badge("magazine", "Magazine") + " " : "") + (isQuote ? App.badge("quote", "Quote") : "") +
       (isEdit && !isQuote ? " " + App.badge(order.status, order.status_display) : "");
   }
 
   function fillCustomer(c) {
     if (!c) return;
-    el("customer").value = c.id; el("customer_name").value = c.name;
+    el("customer").value = c.id; el("customer_code").value = c.code || ""; el("customer_name").value = c.name;
     el("customer_address").value = c.address || ""; el("customer_phone").value = c.phone || ""; el("customer_email").value = c.email || "";
   }
 
@@ -192,9 +196,11 @@
     if (copies > 0) el("rate").value = Math.round(total / copies);
   }
 
+  let nextCodes = null;
   async function nextNumber() {
     const r = await App.api("/api/orders/next-id/");
-    App.$("#order-no").textContent = r.next_id;
+    nextCodes = r;
+    App.$("#order-no").textContent = asQuote ? r.next_quote_code : r.next_code;
     if (!el("order_date").value) el("order_date").value = r.today;
   }
 
@@ -211,7 +217,7 @@
   function applyOrder(o, copying) {
     kind = o.kind;
     buildSections();
-    App.fillForm(form, Object.assign({}, o, { customer: o.customer || "" }));
+    App.fillForm(form, Object.assign({}, o, { customer: o.customer || "", customer_code: o.customer_code || "" }));
     App.$$("#operations input").forEach((c) => c.checked = (o.operations || []).includes(c.value));
     fillSections(o.sections);
     if (copying) el("order_date").value = App.today();
@@ -229,7 +235,6 @@
         order = await App.api("/api/orders/" + order.id + "/", { method: "PUT", data });
         App.ok(mode === "place" ? "The order has been placed successfully." : "The order has been updated successfully.");
         if (mode === "place") { window.open("/print/work-order/" + order.id + "/", "_blank"); }
-        App.$("#order-no").textContent = order.id;
         setMode();
         return;
       }
@@ -237,7 +242,7 @@
       if (mode === "quote" && !(await App.confirmBox("Are you sure you want to add this order as a quote?", { okText: "Save as Quote" }))) return;
       const created = await App.api("/api/orders/", { method: "POST", data });
       if (mode === "print") window.open("/print/work-order/" + created.id + "/", "_blank");
-      App.ok(data.is_quote ? "Quote " + created.id + " has been saved." : "The order " + created.id + " has been placed successfully.");
+      App.ok(data.is_quote ? "Quote " + created.code + " has been saved." : "The order " + created.code + " has been placed successfully.");
       if (P.get("copy") || P.get("quote")) { history.replaceState(null, "", window.location.pathname + (kind === "magazine" ? "?kind=magazine" : "")); asQuote = false; }
       await resetForm();
     } catch (err) { App.fail(err); }
@@ -247,7 +252,7 @@
   async function init() {
     try {
       L = await App.api("/api/orders/lookups/");
-      App.setOptions("#dl-cust-ids", L.customers.map((c) => ({ value: c.id, label: c.name })));
+      App.setOptions("#dl-cust-ids", L.customers.map((c) => ({ value: c.code, label: c.name })));
       App.setOptions("#dl-cust-names", L.customers.map((c) => c.name));
       App.setOptions("#dl-finish", L.finish_formats);
       App.setOptions("#dl-families", L.paper_families);
@@ -262,14 +267,13 @@
       if (editId) {
         order = await App.api("/api/orders/" + editId + "/");
         applyOrder(order, false);
-        App.$("#order-no").textContent = order.id;
         setMode();
       } else if (P.get("copy")) {
         const src = await App.api("/api/orders/" + P.get("copy") + "/");
         applyOrder(src, true);
         await nextNumber();
         setMode();
-        App.toast("Copied from order " + src.id + ". Review the details and submit.", "info");
+        App.toast("Copied from " + src.code + ". Review the details and submit.", "info");
       } else {
         await resetForm();
       }
@@ -277,7 +281,10 @@
   }
 
   // customer pickers
-  el("customer").addEventListener("change", () => fillCustomer(L.customers.find((c) => String(c.id) === el("customer").value.trim())));
+  el("customer_code").addEventListener("change", () => {
+    const c = App.byCode(L.customers, el("customer_code").value);
+    if (c) fillCustomer(c); else if (!el("customer_code").value.trim()) el("customer").value = "";
+  });
   el("customer_name").addEventListener("change", () => {
     const c = L.customers.find((x) => x.name.toLowerCase() === el("customer_name").value.trim().toLowerCase());
     if (c) fillCustomer(c);

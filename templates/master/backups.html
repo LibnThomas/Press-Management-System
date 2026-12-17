@@ -27,16 +27,36 @@
   .kind.before-restore { background: var(--warning-50); color: var(--warning); }
   td.acts { white-space: nowrap; text-align: right; }
   td.acts .btn { padding: .3rem .65rem; font-size: .8rem; }
+  td.acts .btn + .btn { margin-left: .3rem; }
+  .kind.uploaded { background: var(--info-50); color: #0d3c7a; }
   .filters { display: flex; gap: .4rem; flex-wrap: wrap; }
   .filters button { border: 1px solid var(--border); background: #fff; border-radius: 99px; padding: .25rem .75rem; font-size: .8rem; cursor: pointer; }
   .filters button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-  /* back up to this device */
-  .dev-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-  .dev-target { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-  .dev-target > .ico { flex: 0 0 auto; width: 40px; height: 40px; padding: 9px; border-radius: 10px; background: var(--primary-50); color: var(--primary); }
-  .dev-target strong { display: block; word-break: break-word; }
+  /* the two cards at the top: back up to this device / restore from a file on this device */
+  .bk-top { align-items: stretch; }
+  .bk-top > .card { margin: 0; }
+  .page-head > div:first-child { flex: 1 1 0; min-width: 260px; }
+  .card > .card-title.bk-t { justify-content: flex-start; gap: .45rem; }
+  .files-head > span { display: flex; align-items: center; gap: .45rem; }
+  #files td.when { white-space: nowrap; }
+  .bk-card .card-title .ico, .files-head .ico { color: var(--primary); flex: 0 0 auto; }
+  .bk-lead { margin: 0 0 .9rem; font-size: .9rem; line-height: 1.5; }
+  .btn.outline { background: #fff; color: var(--primary-700); border-color: var(--primary); }
+  .btn.outline:hover { background: var(--primary-50); }
+  .btn.outline-danger { background: #fff; color: var(--danger); border-color: #e3a3a3; }
+  .btn.outline-danger:hover { background: var(--danger-50); }
+  .btn.outline-muted { background: #fff; color: var(--text); border-color: #cfd3df; }
+  .btn.outline-muted:hover { background: #f4f5f9; }
+  .up-row { display: flex; gap: .5rem; align-items: stretch; flex-wrap: wrap; }
+  .file-box { flex: 1 1 260px; display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; cursor: pointer; background: #fff; }
+  .file-box input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .file-box:focus-within { box-shadow: 0 0 0 3px var(--primary-ring); border-color: var(--primary); }
+  .file-box .fb-btn { padding: .55rem .9rem; background: #f4f5f9; border-right: 1px solid var(--border); white-space: nowrap; font-weight: 500; }
+  .file-box .fb-name { padding: .55rem .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .file-box.has .fb-name { color: var(--text); }
+  .files-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
   .dev-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
-  @media (max-width: 640px) { .dev-actions { width: 100%; } .dev-actions .btn { flex: 1 1 auto; } }
+  @media (max-width: 640px) { .dev-actions { width: 100%; } .dev-actions .btn, .up-row .btn { flex: 1 1 100%; } }
   .dev-actions [hidden] { display: none; }
   /* choose the backup folder from a list */
   .fb-roots { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .6rem; }
@@ -60,28 +80,36 @@
   <div class="actions"><button class="btn" id="now" title="Save a backup in the backup folder of the computer that runs the app"><svg class="ico" width="16" height="16"><use href="#i-database"/></svg> Back up now</button></div>
 </div>
 
-<div class="card" id="device">
-  <div class="card-title">Back up to this device <span class="sub">the computer, phone or tablet you are using now</span></div>
-  <div class="dev-row">
-    <div class="dev-target">
-      <svg class="ico" width="22" height="22" aria-hidden="true"><use href="#i-folder"/></svg>
-      <div><div class="muted small">Saves to</div><strong id="dev-folder">This device's Downloads folder</strong></div>
-    </div>
+<div class="bk-top">
+  <div class="card bk-card" id="device">
+    <div class="card-title bk-t"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#i-download"/></svg> Back up to this device</div>
+    <p class="muted bk-lead">Save a backup of the current data on the computer, phone or tablet you are using now &ndash; also when the app runs on another computer. <span id="dev-how"></span></p>
     <div class="dev-actions">
-      <button class="btn secondary" type="button" id="dev-choose" hidden><svg class="ico" width="16" height="16"><use href="#i-folder"/></svg> Choose folder</button>
-      <button class="btn" type="button" id="dev-backup"><svg class="ico" width="16" height="16"><use href="#i-download"/></svg> Back up to this device</button>
+      <button class="btn" type="button" id="dev-backup"><svg class="ico" width="16" height="16"><use href="#i-folder"/></svg> Back up to this device</button>
+      <button class="btn outline" type="button" id="dev-choose" hidden><svg class="ico" width="16" height="16"><use href="#i-folder"/></svg> Choose folder</button>
     </div>
+    <p class="muted small mb-0 mt-1"><span id="dev-folder"></span>A copy is also kept on the server, in Backup files (Back up now).</p>
   </div>
-  <p class="muted small mb-0 mt-1" id="dev-note"></p>
+
+  <form class="card bk-card" id="upload" novalidate>
+    <div class="card-title bk-t"><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#i-restore"/></svg> Restore from a file on this device</div>
+    <p class="muted bk-lead">Choose a backup file saved on this computer, phone or tablet (.dump, .sql or .json). It is added to Backup files below as <em>From a device</em>; press Restore on it there.</p>
+    <div class="up-row">
+      <label class="file-box"><input type="file" id="up-file" accept=".dump,.sql,.json,.backup"><span class="fb-btn">Choose File</span><span class="fb-name" id="up-name">No file chosen</span></label>
+      <button class="btn outline" type="submit" id="up-go"><svg class="ico" width="16" height="16"><use href="#i-restore"/></svg> Upload</button>
+    </div>
+    <p class="muted small mb-0 mt-1">A backup downloaded from this page, or a dump of this app's database made with pg_dump
+      (<code>pg_dump -Fc --no-owner</code> for a .dump, or plain SQL for a .sql).</p>
+  </form>
 </div>
 
-<div class="bk-top">
+<div class="bk-top mt-2">
   <form class="card" id="settings" novalidate>
-    <div class="card-title">Automatic backups</div>
+    <div class="card-title">Backup settings</div>
     <div class="field"><label for="folder">Backup folder <span class="muted">(on the computer that runs the app)</span></label>
       <div class="input-group">
         <input id="folder" name="folder" placeholder="Default folder" spellcheck="false" autocomplete="off">
-        <button class="btn secondary" type="button" id="browse"><svg class="ico" width="16" height="16"><use href="#i-folder"/></svg> Choose…</button>
+        <button class="btn outline" type="button" id="browse"><svg class="ico" width="16" height="16"><use href="#i-folder"/></svg> Choose</button>
       </div>
       <span class="hint" id="folder-hint"></span></div>
     <div class="switch-row mt-1"><div><div class="name">Monthly backup</div><div class="muted small">First backup of every month, kept in the <code>monthly</code> folder</div></div>
@@ -99,19 +127,22 @@
 </div>
 
 <div class="card mt-2">
-  <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
-    <span>Backup files <span class="sub" id="count"></span></span>
+  <div class="card-title files-head">
+    <span><svg class="ico" width="18" height="18" aria-hidden="true"><use href="#i-database"/></svg> Backup files <span class="sub" id="count"></span></span>
     <div class="filters" id="filters">
       <button type="button" data-kind="" class="on">All</button>
       <button type="button" data-kind="monthly">Monthly</button>
       <button type="button" data-kind="yearly">Yearly</button>
       <button type="button" data-kind="manual">Back up now</button>
       <button type="button" data-kind="before-restore">Before a restore</button>
+      <button type="button" data-kind="uploaded">From a device</button>
     </div>
   </div>
+  <p class="muted small mt-0" id="files-where"></p>
   <div id="files"></div>
   <p class="muted small mb-0 mt-1">Restoring replaces all orders, invoices, customers, suppliers, employees and settings with the backup's data.
-    A safety backup of the current data is saved first (in <em>Before a restore</em>). The master login, module switches, subscription, theme and these backup settings are not changed by a restore.</p>
+    A safety backup of the current data is saved first (in <em>Before a restore</em>). The master login, module switches, subscription, theme, numbering and these backup settings are not changed by a restore.
+    Delete removes a file from the backup folder for good.</p>
 </div>
 {% endblock %}
 {% block scripts %}
@@ -128,7 +159,9 @@
     const folder = App.$("#folder");
     if (!folder.dataset.touched) folder.value = r.folder_setting || "";
     App.$("#folder-hint").innerHTML = "Backups are saved in: <span class=\"path\">" + App.esc(r.folder) + "</span>" +
-      (r.folder_setting ? "" : " (default)") + ". Leave empty for the default folder; a folder outside the project (e.g. an external drive) is safer.";
+      (r.folder_setting ? "" : " (default)") + ". The monthly, yearly and Back up now backups go here. Leave empty for the default folder; a folder outside the project (e.g. an external drive) is safer.";
+    App.$("#files-where").innerHTML = "Files in the backup folder on the computer that runs the app: <span class=\"path\">" + App.esc(r.folder) + "</span>. " +
+      "A file you deleted from this device is still here until you press Delete.";
     App.$("#monthly").checked = r.monthly;
     App.$("#yearly").checked = r.yearly;
     const tool = r.tools ? '<code>' + App.esc(r.tools.pg_dump) + "</code> (version " + r.tools.version + ")" : "not found";
@@ -149,24 +182,41 @@
   }
   function drawFiles() {
     const rows = data.files.filter((f) => !filter || f.kind === filter);
-    App.$("#count").textContent = data.files.length ? "(" + data.files.length + " in the folder)" : "";
+    App.$("#count").textContent = data.files.length ? "(" + data.files.length + ")" : "";
     App.renderTable(App.$("#files"), {
       columns: [
         { label: "Type", render: (f) => '<span class="kind ' + App.esc(f.kind) + '">' + App.esc(f.kind_label) + "</span>" },
         { label: "File", render: (f) => '<span class="path">' + App.esc(f.name) + "</span>" },
         { label: "Format", key: "format" },
         { label: "Size", num: true, render: (f) => size(f.size) },
-        { label: "Saved on", render: (f) => App.esc(App.dateTime(f.modified)) },
+        { label: "Saved on", cls: "when", render: (f) => App.esc(App.dateTime(f.modified)) },
         { label: "", cls: "acts", render: () =>
-          '<button class="btn secondary" data-action="download" title="Download"><svg class="ico" width="14" height="14"><use href="#i-download"/></svg> Download</button> ' +
-          '<button class="btn danger" data-action="restore" title="Restore"><svg class="ico" width="14" height="14"><use href="#i-restore"/></svg> Restore</button>' },
+          '<button class="btn outline-muted" data-action="download" title="Download to this device"><svg class="ico" width="14" height="14"><use href="#i-download"/></svg> Download</button>' +
+          '<button class="btn outline-danger" data-action="restore" title="Restore this backup"><svg class="ico" width="14" height="14"><use href="#i-restore"/></svg> Restore</button>' +
+          '<button class="btn outline-muted" data-action="delete" title="Delete this file from the backup folder"><svg class="ico" width="14" height="14"><use href="#i-trash"/></svg> Delete</button>' },
       ],
       rows, empty: data.files.length ? "No backups of this type." : "No backups yet - press Back up now, or wait for the automatic backup.",
-      onAction: (action, f, btn) => action === "download" ? download(f) : restore(f, btn),
+      onAction: (action, f, btn) => action === "download" ? download(f) : action === "delete" ? remove(f, btn) : restore(f, btn),
     });
   }
   function download(f) {
     window.location = "/api/master/backups/download/?file=" + encodeURIComponent(f.file);
+  }
+  async function load() {
+    try { draw(await App.api("/api/master/backups/")); } catch (err) { App.fail(err); }
+  }
+  async function remove(f, btn) {
+    const again = f.current ? "\n\nThis is the " + (f.kind === "yearly" ? "year's" : "month's") +
+      " automatic backup, so a new one is made again within 15 minutes." : "";
+    const yes = await App.confirmBox("Delete the backup \u201c" + f.name + "\u201d (" + App.dateTime(f.modified) + ")?\n\n" +
+      "It is removed from the backup folder on the server for good and can't be restored afterwards." + again,
+      { title: "Delete backup", okText: "Delete", danger: true });
+    if (!yes) return;
+    App.busy(btn, true);
+    try {
+      const r = await App.api("/api/master/backups/", { method: "DELETE", data: { file: f.file } });
+      draw(r); App.ok(r.detail);
+    } catch (err) { App.fail(err); load(); } finally { App.busy(btn, false); }
   }
   async function restore(f) {
     const yes = await App.confirmBox(
@@ -185,8 +235,37 @@
     } catch (err) {
       wait.close();
       App.alertBox(err.message, "Restore failed");
+      load();  // e.g. the file was taken out of the folder meanwhile
     }
   }
+
+  /* ---------- restore from a file on this device: upload it, it is listed as "From a device" */
+  const upFile = App.$("#up-file");
+  upFile.addEventListener("change", () => {
+    const f = upFile.files[0];
+    App.$("#up-name").textContent = f ? f.name + " (" + size(f.size) + ")" : "No file chosen";
+    upFile.closest(".file-box").classList.toggle("has", !!f);
+  });
+  App.$("#upload").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = upFile.files[0];
+    if (!f) { App.fail(new Error("Choose the backup file first.")); upFile.click(); return; }
+    const btn = App.$("#up-go"), form = new FormData();
+    form.append("file", f);
+    App.busy(btn, true);
+    try {
+      const r = await App.api("/api/master/backups/upload/", { method: "POST", form });
+      upFile.value = ""; upFile.dispatchEvent(new Event("change"));
+      filter = "uploaded";
+      App.$$("#filters button").forEach((x) => x.classList.toggle("on", x.dataset.kind === "uploaded"));
+      draw(r);
+      App.ok(r.detail);
+      const row = App.$("#files tbody tr");
+      if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+    } catch (err) { App.alertBox(err.message, "This file can't be used"); } finally { App.busy(btn, false); }
+  });
+  // files changed in the folder while this page was open (deleted by hand, a new automatic backup)
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && data) load(); });
   App.$("#filters").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-kind]");
     if (!b) return;
@@ -291,7 +370,7 @@
     },
   };
   function showDevFolder() {
-    App.$("#dev-folder").textContent = devFolder ? devFolder.name : (canPick ? "No folder chosen yet" : "This device's Downloads folder");
+    App.$("#dev-folder").textContent = devFolder ? "Saves into \u201c" + devFolder.name + "\u201d (remembered on this device). " : "";
     App.$("#dev-choose").innerHTML = '<svg class="ico" width="16" height="16"><use href="#i-folder"/></svg> ' + (devFolder ? "Change folder" : "Choose folder");
   }
   async function chooseDevFolder() {
@@ -340,10 +419,10 @@
     } catch (err) { App.fail(err); } finally { App.busy(btn, false); }
   }
   const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  App.$("#dev-note").textContent = canPick
-    ? "The folder is remembered on this device. The browser may ask you once to allow saving into it."
+  App.$("#dev-how").textContent = canPick
+    ? "Choose the folder when your browser asks; it is remembered on this device."
     : apple ? "iPhone and iPad save the file in the Files app \u203a Downloads."
-    : !window.isSecureContext ? "Choosing a folder needs the secure (https) address of the app, so this browser saves the file in its Downloads folder."
+    : !window.isSecureContext ? "This browser saves the file in its Downloads folder (choosing a folder needs the secure https address of the app)."
     : "This browser saves the file in its Downloads folder. To choose a folder, open this page in Chrome or Edge.";
   App.$("#dev-choose").hidden = !canPick;
   App.$("#dev-choose").addEventListener("click", chooseDevFolder);
@@ -356,7 +435,7 @@
     try { const r = await App.api("/api/master/backups/", { method: "POST" }); draw(r); App.ok(r.detail); }
     catch (err) { App.fail(err); } finally { App.busy(btn, false); }
   });
-  App.api("/api/master/backups/").then(draw).catch(App.fail);
+  load();
 })();
 </script>
 {% endblock %}

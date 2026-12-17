@@ -2,3 +2,6 @@ Django>=5.2,<6.0
 djangorestframework>=3.15
 psycopg[binary]>=3.2
 python-dotenv>=1.0
+whitenoise>=6.6                          # the live site (DJANGO_DEBUG=false) serves /static/ itself
+gunicorn>=22.0 ; sys_platform != "win32"  # live server on macOS / Linux (deploy.sh --prod)
+waitress>=3.0 ; sys_platform == "win32"   # live server on Windows

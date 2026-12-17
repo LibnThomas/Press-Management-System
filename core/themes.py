@@ -121,3 +121,19 @@ def custom_css(colors):
         values = [DEFAULT_CUSTOM[k] for k in ("sidebar", "primary", "accent")]
     body = "; ".join(f"{k}: {v}" for k, v in custom_vars(*values).items())
     return f'html[data-theme="custom"] {{ {body}; }}'
+
+
+def brand_colours(config=None):
+    """Main colours of the chosen theme, for pages that carry their own styles: the "can't reach the
+    system" page and the error pages (templates/partials/error_style.html)."""
+    theme = clean(getattr(config, "theme", DEFAULT)) if config is not None else DEFAULT
+    if theme == CUSTOM:
+        primary = clean_hex(getattr(config, "custom_primary", "")) or DEFAULT_CUSTOM["primary"]
+    else:
+        primary = next(p for k, _n, _s, p, _a in THEMES if k == theme)
+    p = _rgb(primary)
+    p600 = _readable_on_white(p, 0.12)
+    light_main = _contrast(p, WHITE) < _contrast(p, TEXT)
+    return {"primary": _hex(p), "dark": _hex(_mix(p600, BLACK, 0.15)), "soft": _hex(_mix(p, WHITE, 0.90)),
+            "on_primary": _hex(TEXT) if light_main else "#ffffff"}
+

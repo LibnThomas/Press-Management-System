@@ -21,7 +21,7 @@
       App.renderTable(App.$("#table"), {
         rows, empty: "No invoices found.",
         columns: [
-          { key: "number", label: "Invoice No" }, { key: "customer", label: "Customer ID" }, { label: "Bill Date", render: (r) => App.date(r.date) },
+          { key: "code", label: "Invoice No", cls: "nowrap" }, { key: "customer_code", label: "Customer No", cls: "nowrap" }, { label: "Bill Date", render: (r) => App.date(r.date) },
           { key: "customer_name", label: "Customer Name" }, { key: "customer_phone", label: "Phone No" },
           { label: "Amount", num: true, render: (r) => App.money(r.total) }, { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
           { label: "", render: (r) => '<div class="row-actions"><a class="btn sm secondary" target="_blank" href="/print/invoice/' + r.number + '/">Print</a></div>' },

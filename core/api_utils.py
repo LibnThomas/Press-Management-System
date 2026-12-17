@@ -75,13 +75,22 @@ def to_decimal(value, default=Decimal("0")):
 
 
 def search_filter(queryset, text, fields):
-    """Case-insensitive 'contains' search over several fields (numeric-friendly)."""
+    """Case-insensitive 'contains' search over several fields (numeric-friendly).
+
+    A record number field ("code", e.g. INV-0012) also matches a typed number: "12", "0012", "inv12".
+    """
+    from .numbering import number_query
+
     text = (text or "").strip()
     if not text:
         return queryset
     query = Q()
     for field in fields:
         query |= Q(**{f"{field}__icontains": text})
+        if field == "code" or field.endswith("__code"):
+            by_number = number_query(text, field)
+            if by_number is not None:
+                query |= by_number
     return queryset.filter(query)
 
 

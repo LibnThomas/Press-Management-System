@@ -61,6 +61,10 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+if not DEBUG:
+    # the live site serves its own /static/ files (made by collectstatic / deploy.sh), so a Cloudflare
+    # tunnel can point straight at gunicorn / waitress with no web server in between
+    MIDDLEWARE.insert(1, "whitenoise.middleware.WhiteNoiseMiddleware")
 
 ROOT_URLCONF = "config.urls"
 

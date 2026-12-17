@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><h1>{{ section_title }}</h1>
-    <div class="muted">Welcome: <strong>{% if current_employee %}{{ current_employee.name }} (ID {{ current_employee.id }}){% else %}{{ user.username }}{% endif %}</strong></div></div>
+    <div class="muted">Welcome: <strong>{% if current_employee %}{{ current_employee.name }} ({{ current_employee.code|default:current_employee.id }}){% else %}{{ user.username }}{% endif %}</strong></div></div>
   <div class="actions"><button class="btn secondary" id="refresh">Refresh</button></div>
 </div>
 <div class="grid grid-3">
@@ -34,7 +34,7 @@
   function showDetail(id) {
     const o = details[id];
     if (!o) { App.$("#detail").innerHTML = '<p class="muted">Order #' + id + "</p>"; return; }
-    App.$("#detail").innerHTML = '<dl class="kv"><dt>ID</dt><dd>' + o.id + "</dd><dt>Customer Name</dt><dd>" + App.esc(o.customer_name) +
+    App.$("#detail").innerHTML = '<dl class="kv"><dt>Order No</dt><dd>' + App.esc(o.code) + "</dd><dt>Customer Name</dt><dd>" + App.esc(o.customer_name) +
       "</dd><dt>Order Name</dt><dd>" + App.esc(o.job_title) + "</dd><dt>Copies</dt><dd>" + o.copies + "</dd><dt>Phone</dt><dd>" + App.esc(o.customer_phone) +
       "</dd><dt>Date of Delivery</dt><dd>" + App.date(o.delivery_date) + "</dd><dt>Order description</dt><dd>" + App.esc(o.description) + "</dd></dl>" +
       '<div class="form-actions"><a class="btn secondary" target="_blank" href="/print/work-order/' + o.id + '/">Work Order Sheet</a></div>';
@@ -58,21 +58,21 @@
       App.$("#waiting-count").textContent = d.waiting.length + " waiting";
       App.renderTable(App.$("#waiting"), {
         rows: d.waiting, scroll: true, empty: "No jobs waiting.",
-        columns: [{ key: "id", label: "ID" }, { key: "job_title", label: "Order Name" }, { key: "copies", label: "Copies", num: true },
+        columns: [{ key: "code", label: "Order No", cls: "nowrap" }, { key: "job_title", label: "Order Name" }, { key: "copies", label: "Copies", num: true },
           { label: "", render: () => '<div class="row-actions"><button class="btn sm" data-action="take">Take</button></div>' }],
         onRowClick: (r) => showDetail(r.id),
         onAction: (a, r) => take(r),
       });
       App.renderTable(App.$("#started"), {
         rows: d.started, empty: "No jobs in progress.",
-        columns: [{ key: "order", label: "ID" }, { key: "job_title", label: "Order Name" },
+        columns: [{ key: "order_code", label: "Order No", cls: "nowrap" }, { key: "job_title", label: "Order Name" },
           { label: "", render: () => '<div class="row-actions"><button class="btn sm success" data-action="finish">Finish</button></div>' }],
         onRowClick: (r) => showDetail(r.order),
         onAction: (a, r) => finish(r),
       });
       App.renderTable(App.$("#finished"), {
         rows: d.finished, scroll: true, empty: "Nothing finished yet.",
-        columns: [{ key: "order", label: "ID" }, { key: "job_title", label: "Order Name" }, { label: "Finished", render: (r) => App.dateTime(r.finished_at) }],
+        columns: [{ key: "order_code", label: "Order No", cls: "nowrap" }, { key: "job_title", label: "Order Name" }, { label: "Finished", render: (r) => App.dateTime(r.finished_at) }],
         onRowClick: (r) => showDetail(r.order),
       });
     } catch (err) { App.fail(err); }

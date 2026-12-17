@@ -45,6 +45,30 @@ class Counter(models.Model):
         return int(agg["m"] or 0)
 
 
+class NumberFormat(models.Model):
+    """How the numbers of one kind of record look, e.g. INV-0012 or CUS-0005 (set by the master login).
+
+    A record's number is written on it when it is made, so changing the format later only changes
+    the numbers of new records (see core.numbering).
+    """
+
+    key = models.CharField(max_length=30, primary_key=True)
+    prefix = models.CharField(max_length=8)
+    separator = models.CharField(max_length=1, blank=True, default="-")
+    digits = models.PositiveSmallIntegerField(default=4)
+    next_number = models.PositiveIntegerField(default=1)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["key"]
+
+    def __str__(self):
+        return f"{self.key}: {self.format(self.next_number)}"
+
+    def format(self, number):
+        return f"{self.prefix}{self.separator}{int(number):0{int(self.digits)}d}"
+
+
 class CompanyProfile(models.Model):
     """Business details printed on work orders, invoices and estimates."""
 

@@ -1,0 +1,9 @@
+{% extends "error_page.html" %}
+{% block title %}Something went wrong{% endblock %}
+{% block code %}<span class="err-code warn">Error 500</span>{% endblock %}
+{% block heading %}Something went wrong{% endblock %}
+{% block message %}The system ran into a problem while opening this page. Please try again in a moment. If it keeps happening, contact your system administrator.{% endblock %}
+{% block actions %}
+  <button class="err-btn" type="button" onclick="location.reload()">Try again</button>
+  <a class="err-btn light" href="/">Go to the dashboard</a>
+{% endblock %}

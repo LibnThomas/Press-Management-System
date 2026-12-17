@@ -32,6 +32,8 @@ MODULES = [
     ("magazine_order", "Magazine Order", "Work Orders",
      [{"path": "/orders/new/", "exact": True, "absent": ["quote"], "equals": {"kind": "magazine"}}], []),
     ("consult_orders", "Consult Orders", "Work Orders", [{"path": "/orders/list/"}], []),
+    ("order_tracker", "Order Tracker", "Work Orders",
+     [{"path": "/orders/tracker/"}], [{"path": "/api/orders/tracker/"}]),
     ("quotes", "Quotes", "Work Orders",
      [{"path": "/quotes/"}, {"path": "/orders/new/", "exact": True, "present": ["quote"]}], []),
     ("copy_order", "Copy Order", "Work Orders", [{"path": "/orders/copy/"}], []),

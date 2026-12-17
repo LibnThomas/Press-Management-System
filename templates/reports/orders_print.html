@@ -20,7 +20,7 @@
     const d = await App.api("/api/reports/orders/{{ report }}/");
     App.renderTable(App.$("#table"), {
       rows: d.results, empty: "Nothing to report.",
-      columns: [{ key: "customer", label: "Customer ID" }, { key: "customer_name", label: "Name" }, { key: "id", label: "Work ID" },
+      columns: [{ key: "customer_code", label: "Customer No" }, { key: "customer_name", label: "Name" }, { key: "code", label: "Work Order No" },
         { key: "job_title", label: "Work Name" }, { key: "customer_phone", label: "Phone No" }, { label: "Delivery Date", render: (r) => App.date(r.delivery_date) },
         { key: "copies", label: "Copies", num: true }, { key: "description", label: "Description" }],
     });

@@ -1,12 +1,15 @@
 from django.db import models
 
+from core import numbering
 from core.models import Counter
 
 
 class AutoNumberMixin(models.Model):
-    """Integer primary key issued from a named Counter (like the old id_no table)."""
+    """Integer primary key issued from a named Counter (like the old id_no table), and the record's
+    number (PAP-0001 …) from the numbering series of the same name."""
 
     counter_name = None
+    code = models.CharField("No", max_length=24, unique=True, null=True, blank=True, editable=False)
 
     class Meta:
         abstract = True
@@ -14,6 +17,7 @@ class AutoNumberMixin(models.Model):
     def save(self, *args, **kwargs):
         if not self.pk:
             self.pk = Counter.take(self.counter_name, type(self))
+        numbering.stamp(self, self.counter_name, kwargs)
         super().save(*args, **kwargs)
 
 

@@ -1,5 +1,6 @@
 {% extends "print/base_print.html" %}
-{% block doc_title %}Invoice {{ invoice.number }}{% endblock %}
+{% load l10n %}
+{% block doc_title %}Invoice {{ invoice.code|default:invoice.number }}{% endblock %}
 {% block style %}<style>
   .inv td, .inv th { font-size: 12px; }
   .inv-head { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px }
@@ -11,10 +12,36 @@
   .box.on::after { content:"";position:absolute;left:3px;top:0;width:4px;height:8px;border:solid #111;border-width:0 2px 2px 0;transform:rotate(45deg) }
   .copy-name.on { font-weight:bold }
   .items td { border-top:0;border-bottom:0 } .items tr.last td { border-bottom:1px solid #333 }
+  .items { table-layout:fixed }
+
+  /* ---------- pages: the page script lays the bill out on whole A4 sheets ----------
+     page 1 has the full heading, later pages a slim one; every page repeats the column headings, ends with
+     "carried forward" (and the next starts with "brought forward"); the totals block is never split. */
+  .inv-page { height:297mm; display:flex; flex-direction:column; overflow:hidden }
+  .inv-page > * { flex-shrink:0 }
+  .inv-page + .inv-page { margin-top:18px }
+  .items tr.cf td { border-top:1px solid #333; font-weight:bold }
+  .items tr.bf td { border-bottom:1px solid #333; font-weight:bold }
+  .items tr.cf td, .items tr.bf td { background:#faf6fc; -webkit-print-color-adjust:exact; print-color-adjust:exact }
+  .items tr.cf .lbl, .items tr.bf .lbl { font-weight:normal; font-style:italic }
+  .items tr.stretch td { padding:0 }
+  .slim td { vertical-align:middle }
+  .slim .co { display:flex; align-items:center; gap:8px }
+  .slim .co img { width:38px; height:38px; border-radius:50%; object-fit:contain }
+  .slim .co strong { color:#8b0a8b; font-size:15px }
+  .slim .ttl { display:inline-block }
+  .slim .right { text-align:right }
+  .pg-foot { margin-top:auto; display:flex; gap:8px; padding-top:4px; font-size:10.5px; color:#444 }
+  .pg-foot > span { flex:1 } .pg-foot > span:nth-child(2) { text-align:center } .pg-foot > span:last-child { text-align:right }
+  @media print {
+    .sheet.inv-page { height:276mm; break-after:page; page-break-after:always }
+    .sheet.inv-page:last-child { break-after:auto; page-break-after:auto }
+    .inv-page + .inv-page { margin-top:0 }
+  }
 </style>{% endblock %}
 {% block doc_summary %}
   <div class="doc-type">Tax Invoice</div>
-  <div class="doc-title">Invoice No {{ invoice.number }}</div>
+  <div class="doc-title">Invoice No {{ invoice.code|default:invoice.number }}</div>
   <div class="doc-sub">{{ invoice.customer_name }}<br>{{ invoice.date|date:"d-m-Y" }} · ₹ {{ invoice.total|floatformat:2 }}</div>
 {% endblock %}
 {% block settings %}
@@ -38,6 +65,8 @@
     var url = new URL(window.location.href);
     if (sel.value) url.searchParams.set("copy", sel.value); else url.searchParams.delete("copy");
     history.replaceState(null, "", url);
+    var name = sel.value ? sel.options[sel.selectedIndex].text : "";
+    document.querySelectorAll("[data-copy-label]").forEach(function (el) { el.textContent = name; });
     if (sel.value) { warn.hidden = true; sel.classList.remove("need"); }
   }
   sel.addEventListener("change", tick);
@@ -48,12 +77,126 @@
     return false;
   };
 })();
+
+/* Lay the bill out on whole A4 pages. Every line is measured as it is placed, so long descriptions are handled
+   exactly and the preview shows the very pages that print (the browser's own page breaks are never used).
+   - page 1: full heading; pages 2, 3 …: slim heading (invoice no, date, customer, copy name)
+   - the column headings are repeated on every page
+   - a page that continues ends with "carried forward" and the next page starts with "brought forward"
+   - the totals block (tax summary … slogan band) is printed once, at the foot of the last page; it is never split,
+     and at least MIN_LAST lines go with it
+   - "Page 1 of 2" and the copy name at the foot of every page (not shown on a one-page bill)
+   If anything goes wrong the bill stays as one sheet and the browser breaks the pages. */
+(function () {
+  var MIN_LAST = 2;
+  var stage = document.querySelector(".pp-stage"), src = stage && stage.querySelector(".sheet");
+  if (!src || !document.getElementById("inv-slim")) return;
+  var head = src.querySelector(".head"), top = src.querySelector(".inv-top"), items = src.querySelector("table.items"),
+      end = src.querySelector(".inv-end");
+  var lines = Array.prototype.slice.call(items.querySelectorAll("tbody tr.it"));
+  var piece = function (id) { return document.getElementById(id).content.firstElementChild.cloneNode(true); };
+  var cents = function (v) { return Math.round(parseFloat(v || "0") * 100) || 0; };
+  var money = function (c) { var s = c < 0 ? "-" : ""; c = Math.abs(c); return s + Math.floor(c / 100) + "." + ("0" + (c % 100)).slice(-2); };
+  var box = document.createElement("div");
+  box.className = "inv-pages";
+  box.style.cssText = "position:absolute;left:-10000px;top:0";  // built out of sight, then shown
+  document.body.appendChild(box);
+
+  function newPage(n) {
+    var el = document.createElement("div");
+    el.className = "sheet inv-page";
+    if (n === 1) { el.appendChild(head.cloneNode(true)); el.appendChild(top.cloneNode(true)); }
+    else el.appendChild(piece("inv-slim"));
+    var table = items.cloneNode(false), body = document.createElement("tbody"), last = items.querySelector("tr.last").cloneNode(true);
+    table.appendChild(items.querySelector("colgroup").cloneNode(true));
+    table.appendChild(items.tHead.cloneNode(true));
+    body.appendChild(last); table.appendChild(body); el.appendChild(table);
+    var foot = piece("inv-foot"); el.appendChild(foot);
+    box.appendChild(el);
+    return { el: el, table: table, body: body, last: last, foot: foot };
+  }
+  // the page is full when its footer (or, on a one-page bill, its last part) is pushed below the bottom of the sheet
+  function full(p) {
+    var r = p.el.getBoundingClientRect(), pad = parseFloat(getComputedStyle(p.el).paddingBottom) || 0;
+    var ref = p.foot.style.display === "none" ? p.foot.previousElementSibling : p.foot;
+    return ref.getBoundingClientRect().bottom > r.bottom - pad + 0.5;
+  }
+  function sums(tr, run) {
+    ["value", "tax", "net"].forEach(function (k) { tr.querySelector('[data-sum="' + k + '"]').textContent = money(run[k]); });
+    return tr;
+  }
+  // room left at the bottom of the page
+  function room(p) {
+    if (p.foot.style.display !== "none") return p.foot.getBoundingClientRect().top - p.foot.previousElementSibling.getBoundingClientRect().bottom;
+    var r = p.el.getBoundingClientRect(), pad = parseFloat(getComputedStyle(p.el).paddingBottom) || 0;
+    return r.bottom - pad - p.foot.previousElementSibling.getBoundingClientRect().bottom;
+  }
+  // stretch the column lines down, so what follows the lines ("carried forward" on a page that continues, the
+  // totals block on the last page) sits at the foot of the page
+  function stretch(p, before) {
+    var gap = room(p) - 6;  // a little to spare: the printed page is 1 mm shorter than the preview
+    if (gap < 3) return;
+    var tr = document.createElement("tr"); tr.className = "stretch";
+    for (var c = 0; c < 9; c++) tr.appendChild(document.createElement("td"));
+    p.body.insertBefore(tr, before);
+    while (gap > 0) { tr.firstChild.style.height = gap + "px"; if (!full(p)) return; gap -= 2; }
+    tr.remove();
+  }
+
+  try {
+    var pages = [], i = 0, run = { value: 0, tax: 0, net: 0 };
+    while (pages.length < 400) {
+      var n = pages.length + 1, p = newPage(n), placed = [], tr;
+      if (n > 1) { var bf = sums(piece("inv-bf"), run); bf.querySelector("[data-prev]").textContent = n - 1; p.body.insertBefore(bf, p.last); }
+      // the rest of the lines and the totals together: then this is the last page
+      lines.slice(i).forEach(function (l) { tr = l.cloneNode(true); p.body.insertBefore(tr, p.last); placed.push(tr); });
+      var tail = end.cloneNode(true); p.el.insertBefore(tail, p.foot);
+      if (n === 1) p.foot.style.display = "none";  // a one-page bill needs no page footer, so none of its room
+      if (!full(p)) {
+        stretch(p, p.last);  // the totals block goes to the foot of the page, like a footer
+        pages.push(p);
+        break;
+      }
+      // otherwise: as many lines as fit above "carried forward"
+      p.foot.style.display = "";
+      tail.remove(); placed.forEach(function (x) { x.remove(); }); placed = [];
+      var cf = piece("inv-cf"); p.body.insertBefore(cf, p.last);
+      for (var k = i; k < lines.length; k++) {
+        tr = lines[k].cloneNode(true); p.body.insertBefore(tr, cf);
+        if (full(p)) { tr.remove(); break; }
+        placed.push(tr);
+      }
+      if (!placed.length) { tr = lines[i].cloneNode(true); p.body.insertBefore(tr, cf); placed.push(tr); }  // a line taller than a page
+      // the totals never stand alone: leave at least MIN_LAST lines for the last page
+      var left = lines.length - (i + placed.length);
+      for (var back = Math.min(placed.length - 1, MIN_LAST - left); back > 0; back--) placed.pop().remove();
+      placed.forEach(function (x, j) { var l = lines[i + j]; run.value += cents(l.dataset.value); run.tax += cents(l.dataset.tax); run.net += cents(l.dataset.net); });
+      sums(cf, run).querySelector("[data-next]").textContent = n + 1;
+      stretch(p, cf);
+      pages.push(p);
+      i += placed.length;
+    }
+    pages.forEach(function (pg, j) {
+      pg.foot.querySelector("[data-page]").textContent = j + 1;
+      pg.foot.querySelector("[data-pages]").textContent = pages.length;
+    });
+    box.classList.toggle("single", pages.length === 1);
+    box.style.cssText = "";
+    src.replaceWith(box);
+    var facts = document.querySelector(".pp-facts");
+    if (facts) facts.insertAdjacentHTML("beforeend", "<dt>Pages</dt><dd id=\"pp-pages\">" + pages.length + "</dd>");
+    if (window.PressPrint && PressPrint.fit) PressPrint.fit();
+  } catch (err) {
+    box.remove();  // keep the single sheet: the browser breaks the pages and repeats the column headings
+    if (window.console) console.error("Invoice pages:", err);
+  }
+})();
 </script>
 {% endblock %}
 {% block body %}
-<table class="inv">
+<table class="inv inv-top">
   <tr><td colspan="2"><div class="inv-head">
-      <div>Invoice No: <strong>{{ invoice.number }}</strong></div>
+      <div>Invoice No: <strong>{{ invoice.code|default:invoice.number }}</strong></div>
       <div class="ttl">Tax Invoice</div>
       <div class="right">Date: <strong>{{ invoice.date|date:"d-m-Y" }}</strong></div>
   </div></td></tr>
@@ -64,15 +207,19 @@
         <div class="center" style="margin-top:10px">Place of Supply: {{ company.place_of_supply }}</div></td></tr>
 </table>
 <table class="inv items" style="border-top:0">
-  <tr><th>Sl No</th><th>Description</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Value</th><th class="num">Tax %</th><th class="num">Tax Value</th><th class="num">Net Amount</th></tr>
+  <colgroup><col style="width:7%"><col style="width:26%"><col style="width:9%"><col style="width:6%"><col style="width:9%"><col style="width:12%"><col style="width:7%"><col style="width:11%"><col style="width:13%"></colgroup>
+  <thead><tr><th>Sl No</th><th>Description</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Value</th><th class="num">Tax %</th><th class="num">Tax Value</th><th class="num">Net Amount</th></tr></thead>
+  <tbody>
   {% for it in items %}
-  <tr><td>{{ forloop.counter }}</td><td>{{ it.item_name }}<br><span class="muted">Order: {{ it.reference }}</span></td>
+  <tr class="it" data-value="{{ it.value|unlocalize }}" data-tax="{{ it.tax_amount|unlocalize }}" data-net="{{ it.net_amount|unlocalize }}"><td>{{ forloop.counter }}</td><td>{{ it.item_name }}<br><span class="muted">Order: {{ it.reference }}</span></td>
     <td>{{ it.hsn_code }}</td><td class="num">{{ it.quantity|floatformat:"-2" }}</td><td class="num">{{ it.rate|floatformat:2 }}</td><td class="num">{{ it.value|floatformat:2 }}</td>
     <td class="num">{{ it.tax_percent|floatformat:"-2" }}</td><td class="num">{{ it.tax_amount|floatformat:2 }}</td><td class="num">{{ it.net_amount|floatformat:2 }}</td></tr>
   {% endfor %}
-  {% for _ in filler_rows %}<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
+  {% for _ in filler_rows %}<tr class="fill"><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>{% endfor %}
   <tr class="last"><td colspan="9" style="padding:0"></td></tr>
+  </tbody>
 </table>
+<div class="inv-end">
 <table class="inv" style="border-top:0">
   <tr><td rowspan="2" class="center" style="width:45%;vertical-align:middle"><strong>Tax Summary</strong></td><th class="center">CGST Amount</th><th class="center">SGST Amount</th><th class="center">Total Tax</th></tr>
   <tr><td class="center">{{ invoice.cgst|floatformat:2 }}</td><td class="center">{{ invoice.sgst|floatformat:2 }}</td><td class="center">{{ invoice.total_tax|floatformat:2 }}</td></tr>
@@ -85,4 +232,15 @@
 <div class="center" style="margin-top:6px">{{ company.invoice_footer }}</div>
 <div class="band">{{ company.invoice_slogan }}</div>
 {% if invoice.status == "draft" %}<p class="center muted">DRAFT – not yet saved</p>{% endif %}
+</div>
+{% comment %} Pieces for pages 2, 3 …: slim heading, brought / carried forward lines and the page footer. {% endcomment %}
+<template id="inv-slim"><table class="inv slim">
+  <tr><td style="width:44%"><div class="co"><img src="{{ company.logo_url }}" alt=""><div><strong>{{ company.name }}</strong>{% if company.gstin %}<div class="muted">GSTIN: {{ company.gstin }}</div>{% endif %}</div></div></td>
+    <td class="center"><span class="ttl">Tax Invoice</span></td>
+    <td class="right" style="width:30%">Invoice No: <strong>{{ invoice.code|default:invoice.number }}</strong><br>Date: <strong>{{ invoice.date|date:"d-m-Y" }}</strong></td></tr>
+  <tr><td colspan="3">Bill To: <strong>{{ invoice.customer_name }}</strong>{% if invoice.customer_gstin %} · GST No: {{ invoice.customer_gstin }}{% endif %}</td></tr>
+</table></template>
+<template id="inv-bf"><tr class="bf"><td colspan="5" class="lbl">Brought forward from page <span data-prev></span></td><td class="num" data-sum="value"></td><td></td><td class="num" data-sum="tax"></td><td class="num" data-sum="net"></td></tr></template>
+<template id="inv-cf"><tr class="cf"><td colspan="5" class="lbl">Continued on page <span data-next></span> · carried forward</td><td class="num" data-sum="value"></td><td></td><td class="num" data-sum="tax"></td><td class="num" data-sum="net"></td></tr></template>
+<template id="inv-foot"><div class="pg-foot"><span>Invoice No {{ invoice.code|default:invoice.number }} · {{ invoice.customer_name }}</span><span data-copy-label>{{ copy_label }}</span><span>Page <span data-page></span> of <span data-pages></span></span></div></template>
 {% endblock %}

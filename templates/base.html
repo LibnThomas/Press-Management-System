@@ -9,7 +9,7 @@
   <title>{% block title %}Press Management{% endblock %} · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
 {% include "partials/share_meta.html" %}
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=14">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=15">
   {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
   {% block head %}{% endblock %}
 </head>
@@ -34,6 +34,7 @@
         <a href="/orders/new/"><svg class="ico" width="18" height="18"><use href="#i-file"/></svg>New Order</a>
         <a href="/orders/new/?kind=magazine"><svg class="ico" width="18" height="18"><use href="#i-book"/></svg>Magazine Order</a>
         <a href="/orders/list/"><svg class="ico" width="18" height="18"><use href="#i-layers"/></svg>Consult Orders</a>
+        <a href="/orders/tracker/"><svg class="ico" width="18" height="18"><use href="#i-filter"/></svg>Order Tracker</a>
         <a href="/quotes/"><svg class="ico" width="18" height="18"><use href="#i-quote"/></svg>Quotes</a>
         <a href="/orders/copy/"><svg class="ico" width="18" height="18"><use href="#i-copy"/></svg>Copy Order</a>
         <a href="/orders/delete/"><svg class="ico" width="18" height="18"><use href="#i-trash"/></svg>Delete Order</a>
@@ -78,6 +79,7 @@
         <a href="/master/modules/"><svg class="ico" width="18" height="18"><use href="#i-settings"/></svg>Modules</a>
         <a href="/master/backups/"><svg class="ico" width="18" height="18"><use href="#i-database"/></svg>Database Backups</a>
         <a href="/master/theme/"><svg class="ico" width="18" height="18"><use href="#i-palette"/></svg>Theme</a>
+        <a href="/master/numbering/"><svg class="ico" width="18" height="18"><use href="#i-filter"/></svg>Numbering</a>
       </div>
       {% endif %}
       {% else %}
@@ -153,7 +155,7 @@
 </div>
 {{ modules_off|json_script:"modules-off" }}
 {{ subscription|json_script:"subscription-state" }}
-<script src="{% static 'js/app.js' %}?v=12"></script>
+<script src="{% static 'js/app.js' %}?v=14"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

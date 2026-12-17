@@ -34,10 +34,10 @@
       materials: { what: "material supplier", url: (r) => "/api/suppliers/materials/" + r.id + "/" },
     };
     function draw(k) {
-      const del = App.rowDelete(Object.assign({ name: (r) => r.name, id: (r) => r.id, done: reload }, kinds[k]));
+      const del = App.rowDelete(Object.assign({ name: (r) => r.name, id: (r) => r.code, done: reload }, kinds[k]));
       App.renderTable(App.$("#" + k), {
         rows: d[k], scroll: true, empty: "None yet.",
-        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, del.column],
+        columns: [{ key: "code", label: "No", cls: "nowrap" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, del.column],
         onRowClick: (r) => { window.location = links[k](r); },
         onAction: del.onAction,
       });

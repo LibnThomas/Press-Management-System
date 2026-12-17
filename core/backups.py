@@ -6,18 +6,21 @@ Folder layout (the folder is chosen by the master login, default BACKUP_DIR in .
     yearly/press_backup_2026.dump            first backup of each year  (made automatically)
     manual/press_backup_2026-12-01_10-30-00.dump          "Back up now"
     before-restore/press_backup_2026-12-01_10-31-00.dump  safety copy made before every restore
+    uploaded/press_backup_2026-12-01_10-40-00_my-file.sql  a file chosen on the user's device (Restore it from the list)
 
 Files are PostgreSQL dumps (pg_dump custom format, restored with pg_restore). If pg_dump can't
 be found or fails, the backup is written in the app's own JSON format instead, so a backup is
-never skipped.
+never skipped. A file uploaded from a device may also be a plain SQL dump made with pg_dump
+(restored with psql, after checking it is a dump of this app's database with no psql commands).
 
 Automatic backups: while the app is running it checks every 15 minutes whether this month's
 and this year's backup exist and makes them if not (core.middleware.ScheduledBackupMiddleware).
 `python manage.py run_backups` does the same from cron / launchd.
 
 A restore replaces all business data with the backup's. These stay as they are: the master
-login, module switches, subscription date and its history, theme and backup settings, and
-the people who are logged in (if their login is in the backup).
+login, module switches, subscription date and its history, theme, numbering formats and backup
+settings, and the people who are logged in (if their login is in the backup). Records from a backup
+made before the record numbers (INV-0012 …) existed get their numbers after the restore.
 """
 import glob
 import logging
@@ -26,6 +29,7 @@ import re
 import shutil
 import string
 import subprocess
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -44,9 +48,11 @@ KINDS = {
     "yearly": "Yearly",
     "manual": "Back up now",
     "before-restore": "Before a restore",
+    "uploaded": "From a device",
 }
-EXTS = (".dump", ".json")
-FILE_RE = re.compile(r"^(monthly|yearly|manual|before-restore)/" + PREFIX + r"[0-9A-Za-z_.-]+\.(dump|json)$")
+EXTS = (".dump", ".sql", ".json")
+FORMATS = {".dump": "PostgreSQL", ".sql": "SQL (pg_dump)", ".json": "JSON"}
+FILE_RE = re.compile(r"^(monthly|yearly|manual|before-restore|uploaded)/" + PREFIX + r"[0-9A-Za-z_.-]+\.(dump|sql|json)$")
 CANDIDATE_DIRS = [
     "/opt/homebrew/bin", "/usr/local/bin",
     "/Applications/Postgres.app/Contents/Versions/latest/bin",
@@ -204,7 +210,9 @@ def find_tools(refresh=False):
         seen.add(real)
         version = _tool_version(dump)
         if version:
-            found.append({"pg_dump": dump, "pg_restore": restore, "version": version})
+            psql = os.path.join(folder, "psql" + exe)
+            found.append({"pg_dump": dump, "pg_restore": restore, "psql": psql if os.path.isfile(psql) else None,
+                          "version": version})
     server = server_version()
     choice = None
     if found:
@@ -428,6 +436,9 @@ def _scheduled():
 # ------------------------------------------------------------------ listing
 def list_backups(root=None):
     root = root or backup_dir()
+    now = timezone.localtime()
+    # this month's / this year's automatic backup: made again within 15 minutes if it is deleted
+    current = {f"monthly/{PREFIX}{_stamp('monthly', now)}", f"yearly/{PREFIX}{_stamp('yearly', now)}"}
     files = []
     for kind, label in KINDS.items():
         folder = root / kind
@@ -439,7 +450,8 @@ def list_backups(root=None):
             info = path.stat()
             files.append({
                 "file": f"{kind}/{path.name}", "kind": kind, "kind_label": label, "name": path.name,
-                "size": info.st_size, "format": "PostgreSQL dump" if path.suffix == ".dump" else "JSON",
+                "size": info.st_size, "format": FORMATS[path.suffix],
+                "current": f"{kind}/{path.stem}" in current,
                 "modified": timezone.localtime(datetime.fromtimestamp(info.st_mtime, tz=timezone.get_current_timezone())).isoformat(),
             })
     files.sort(key=lambda f: f["modified"], reverse=True)
@@ -458,8 +470,155 @@ def resolve_file(rel, root=None):
     return path
 
 
+def delete_backup(rel):
+    """Remove one backup file from the backup folder."""
+    with _lock:
+        path = resolve_file(rel)
+        path.unlink()
+    return path.name
+
+
+# ------------------------------------------------------------------ a file from the user's device
+UPLOAD_HELP = ("Choose a backup made by this app (.dump or .json), or a dump of this app's database made with "
+               "pg_dump: custom format (pg_dump -Fc --no-owner -f file.dump) or plain SQL (pg_dump --no-owner -f file.sql).")
+TABLE_MARKERS = ("django_migrations", "billing_invoice")  # a dump of this app's database has these tables
+# lines of a plain pg_dump that are left out: they need roles of the other server, or the schema exists already
+SQL_SKIP = [re.compile(p, re.I) for p in (
+    r"^\\(restrict|unrestrict)\b",  # pg_dump's own guard lines for psql
+    r"^CREATE SCHEMA public;", r"^ALTER SCHEMA public OWNER TO ", r"^COMMENT ON SCHEMA public IS ",
+    r"^ALTER .+ OWNER TO .+;$", r"^(GRANT|REVOKE) .+;$", r"^ALTER DEFAULT PRIVILEGES ",
+    r"^SET transaction_timeout = ",
+)]
+# statements a dump of this app never has, and that could reach outside the database: refused
+SQL_REFUSE = re.compile(r"^(COPY\b.*\b(FROM|TO)\s+PROGRAM\b|CREATE\s+(OR\s+REPLACE\s+)?(FUNCTION|PROCEDURE|LANGUAGE|EXTENSION)\b"
+                        r"|ALTER\s+SYSTEM\b|DO\b|CREATE\s+DATABASE\b|DROP\s+DATABASE\b)", re.I)
+SQL_PRE_DROP = """DO $press$ DECLARE r record; BEGIN
+  FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+    EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', r.tablename);
+  END LOOP;
+  FOR r IN SELECT sequencename FROM pg_sequences WHERE schemaname = 'public' LOOP
+    EXECUTE format('DROP SEQUENCE IF EXISTS public.%I CASCADE', r.sequencename);
+  END LOOP;
+END $press$;
+"""
+
+
+def _sniff(path):
+    """The kind of backup file, from its first bytes: .dump, .sql or .json."""
+    with open(path, "rb") as fh:
+        head = fh.read(8192)
+    if head.startswith(b"PGDMP"):
+        return ".dump"
+    if head[:2] == b"\x1f\x8b":
+        raise BackupError("This file is compressed (.gz). Unzip it first, then choose the unzipped file.")
+    if head[257:262] == b"ustar":
+        raise BackupError("pg_dump's tar format can't be restored here. " + UPLOAD_HELP)
+    text = head.lstrip(b"\xef\xbb\xbf").lstrip()
+    if text.startswith(b"["):
+        return ".json"
+    if b"PostgreSQL database dump" in head:
+        return ".sql"
+    raise BackupError("This file is not a backup the app can restore. " + UPLOAD_HELP)
+
+
+def _prepare_sql(path, out=None):
+    """Check a plain SQL dump (and write the lines to run to `out`). Raises BackupError when it can't be used."""
+    in_copy, found = False, set()
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as fh:
+            for n, line in enumerate(fh, 1):
+                if in_copy:  # table data: passed on as it is, never read as commands
+                    if out:
+                        out.write(line)
+                    if line.rstrip("\r\n") == "\\.":
+                        in_copy = False
+                    continue
+                text = line.strip()
+                if any(p.match(text) for p in SQL_SKIP):
+                    continue
+                if text.startswith("\\"):
+                    raise BackupError(f"Line {n} of the SQL file is a psql command ({text.split()[0]}), which the app "
+                                      "does not run. Make the dump again with pg_dump of the one database (without --create).")
+                if SQL_REFUSE.match(text):
+                    raise BackupError(f"Line {n} of the SQL file ({text[:60]}) is not part of this app's database, "
+                                      "so the file is not restored.")
+                if re.match(r"^COPY\s.+\sFROM\s+stdin;$", text, re.I):
+                    in_copy = True
+                table = re.match(r'^CREATE TABLE (?:public\.)?"?(\w+)"? ', text)
+                if table:
+                    found.add(table.group(1))
+                if out:
+                    out.write(line)
+    except UnicodeDecodeError as exc:
+        raise BackupError("The SQL file is not UTF-8 text, so it can't be restored.") from exc
+    if not set(TABLE_MARKERS) <= found:
+        raise BackupError("This SQL file is not a dump of this app's database (its tables are missing).")
+
+
+def _check_dump(path):
+    tools = find_tools()["tools"]
+    if not tools:
+        raise BackupError("pg_restore was not found (set PG_BIN_DIR in the .env file to its folder).")
+    try:
+        result = subprocess.run([tools["pg_restore"], "--list", str(path)], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise BackupError(f"pg_restore could not read the file ({exc}).") from exc
+    if result.returncode != 0:
+        raise BackupError(f"pg_restore can't read this file: {_last_line(result.stderr)}")
+    if not all(re.search(rf"\bTABLE public {name}\b", result.stdout) for name in TABLE_MARKERS):
+        raise BackupError("This dump is not of this app's database (its tables are missing).")
+
+
+def _check_json(path):
+    import json
+
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise BackupError(f"This is not a valid backup file ({exc}).") from exc
+    if not (isinstance(rows, list) and rows and all(isinstance(r, dict) and "model" in r and "fields" in r for r in rows)):
+        raise BackupError("This JSON file is not a backup made by this app.")
+    if not any(str(r["model"]).lower() == "auth.user" for r in rows):
+        raise BackupError("The backup has no user accounts; restoring it would lock everyone out.")
+
+
+def save_upload(upload):
+    """Keep a file chosen on the user's device in uploaded/, once it is clear the app can restore it.
+
+    Returns its name in the backup folder, e.g. "uploaded/press_backup_2026-12-17_19-50-00_my-dump.sql".
+    """
+    with _lock:
+        root = backup_dir()
+        folder = root / "uploaded"
+        check_dir(folder)
+        stamp = _stamp("uploaded", timezone.localtime())
+        part = folder / f".upload-{stamp}.part"
+        try:
+            with open(part, "wb") as out:
+                for chunk in upload.chunks():
+                    out.write(chunk)
+            if part.stat().st_size == 0:
+                raise BackupError("The chosen file is empty.")
+            ext = _sniff(part)
+            if ext in (".dump", ".sql") and not is_postgres():
+                raise BackupError("A PostgreSQL dump can only be restored into a PostgreSQL database.")
+            {".dump": _check_dump, ".sql": _prepare_sql, ".json": _check_json}[ext](part)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
+        label = re.sub(r"[^0-9A-Za-z_.-]+", "-", Path(getattr(upload, "name", "") or "").stem).strip("-._")[:40]
+        first = f"{PREFIX}{stamp}_{label}" if label else f"{PREFIX}{stamp}"
+        base, n = folder / first, 1
+        while _existing(folder, base.name[len(PREFIX):]):
+            n += 1
+            base = folder / f"{first}_{n}"
+        path = Path(str(base) + ext)
+        os.replace(part, path)
+        return str(path.relative_to(root))
+
+
 # ------------------------------------------------------------------ restore
-KEPT_MODELS = ["core.SystemConfig", "core.Subscription", "core.SubscriptionLog", "core.ModuleSetting"]
+KEPT_MODELS = ["core.SystemConfig", "core.Subscription", "core.SubscriptionLog", "core.ModuleSetting", "core.NumberFormat"]
 
 
 def _keep():
@@ -535,6 +694,9 @@ def _put_back(kept):
             MasterAccount.objects.exclude(user=user).delete()
             MasterAccount.objects.get_or_create(user=user)
         Session.objects.bulk_create([Session(**s) for s in kept["sessions"]], ignore_conflicts=True)
+    # records from a backup made before the numbering get their numbers; every series moves past the restored ones
+    from . import numbering
+    numbering.fill_missing()
 
 
 def _pg_restore(path):
@@ -559,6 +721,34 @@ def _pg_restore(path):
         raise BackupError(f"pg_restore failed, nothing was changed: {_last_line(result.stderr)}")
 
 
+def _psql_restore(path):
+    """Run a checked plain SQL dump in one transaction, after taking away the current tables."""
+    from django.db import connections
+
+    tools = find_tools()["tools"]
+    if not tools or not tools.get("psql"):
+        raise BackupError("psql was not found (set PG_BIN_DIR in the .env file to the folder that has it). Nothing was changed.")
+    env, name = _pg_env()
+    with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False, encoding="utf-8", newline="") as out:
+        script = out.name
+        out.write(SQL_PRE_DROP)
+        _prepare_sql(path, out)
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                           "WHERE datname = current_database() AND pid <> pg_backend_pid() AND usename = current_user")
+        connections.close_all()
+        cmd = [tools["psql"], "-X", "-q", "-v", "ON_ERROR_STOP=1", "--single-transaction", f"--dbname={name}", "-f", script]
+        try:
+            result = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise BackupError(f"psql could not run ({exc}). Nothing was changed.") from exc
+        if result.returncode != 0:
+            raise BackupError(f"The SQL file could not be restored, nothing was changed: {_last_line(result.stderr)}")
+    finally:
+        os.unlink(script)
+
+
 def restore_backup(rel):
     """Replace the data with a backup file's. A safety backup of the current data is made first."""
     from .api import restore_json
@@ -567,10 +757,10 @@ def restore_backup(rel):
     with _lock:
         safety = make_backup("before-restore")
         kept = _keep()
-        if path.suffix == ".dump":
+        if path.suffix in (".dump", ".sql"):
             if not is_postgres():
                 raise BackupError("A PostgreSQL dump can only be restored into a PostgreSQL database.")
-            _pg_restore(path)
+            _pg_restore(path) if path.suffix == ".dump" else _psql_restore(path)
             _put_back(kept)
         else:
             try:

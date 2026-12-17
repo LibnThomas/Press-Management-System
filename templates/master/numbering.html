@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Numbering{% endblock %}
+{% block page_title %}Numbering{% endblock %}
+{% block head %}
+<style>
+  .nb-table { width: 100%; border-collapse: collapse; }
+  .nb-table th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 650;
+    padding: .5rem .5rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .nb-table td { padding: .5rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .nb-table tr:last-child td { border-bottom: 0; }
+  .nb-table .what strong { display: block; }
+  .nb-table input, .nb-table select { width: 100%; padding: .4rem .5rem; }
+  .nb-table .c-prefix { width: 120px; } .nb-table .c-sep { width: 110px; } .nb-table .c-dig { width: 90px; } .nb-table .c-next { width: 130px; }
+  .nb-table input[data-f=prefix] { text-transform: uppercase; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700; color: var(--primary-700); white-space: nowrap; }
+  .nb-table tr.changed td { background: var(--warning-50); }
+  .nb-table .used { font-size: .8rem; color: var(--muted); }
+  .nb-note { font-size: .88rem; line-height: 1.5; padding: .6rem .8rem; border-radius: var(--radius-sm); background: var(--info-50); color: #0d3c7a; }
+  @media (max-width: 860px) {
+    .nb-table thead { display: none; }
+    .nb-table, .nb-table tbody { display: block; }
+    .nb-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .6rem; padding: .8rem 0; border-bottom: 1px solid var(--border); }
+    .nb-table tr:last-child { border-bottom: 0; }
+    .nb-table td { display: block; padding: 0; border: 0; width: auto !important; }
+    .nb-table td.what, .nb-table td.result { grid-column: span 2; }
+    .nb-table td[data-label]::before { content: attr(data-label); display: block; font-size: .72rem; font-weight: 650; color: var(--muted);
+      text-transform: uppercase; letter-spacing: .03em; margin-bottom: .2rem; }
+    .nb-table tr.changed { background: var(--warning-50); } .nb-table tr.changed td { background: transparent; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Numbering</h1>
+    <div class="muted">How the numbers of invoices, work orders, customers, suppliers and the other records look, e.g. INV-0012.</div></div>
+</div>
+
+<form class="card" id="form" novalidate>
+  <div class="card-title">Record numbers</div>
+  <div class="note info nb-note mb-1">A change applies only to records made <strong>after</strong> you save. Numbers already given out
+    never change, so an issued invoice always keeps its number. The next number can only be raised (for example to continue
+    after a paper bill book), never set back to a number that is already used.</div>
+  <table class="nb-table">
+    <thead><tr><th>Record</th><th class="c-prefix">Prefix</th><th class="c-sep">Separator</th><th class="c-dig">Digits</th>
+      <th class="c-next">Next number</th><th>Next record gets</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+  </table>
+  <div class="form-actions">
+    <button class="btn secondary" type="button" id="undo">Undo changes</button>
+    <button class="btn" type="submit" id="save">Save</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  let saved = [], limits = { min_digits: 3, max_digits: 6, separators: ["-", "/", ""] };
+  const tbody = App.$("#rows");
+  const SEP_NAMES = { "-": "- (dash)", "/": "/ (slash)", "": "none" };
+  const fmt = (p, s, d, n) => p + s + String(Math.max(0, parseInt(n, 10) || 0)).padStart(d, "0");
+
+  function draw(series) {
+    saved = series;
+    tbody.innerHTML = series.map((r) => {
+      const seps = limits.separators.map((s) => '<option value="' + App.esc(s) + '"' + (s === r.separator ? " selected" : "") + ">" + SEP_NAMES[s] + "</option>").join("");
+      let digits = "";
+      for (let d = limits.min_digits; d <= limits.max_digits; d++) digits += '<option value="' + d + '"' + (d === r.digits ? " selected" : "") + ">" + d + "</option>";
+      return '<tr data-key="' + r.key + '">' +
+        '<td class="what" data-label="Record"><strong>' + App.esc(r.label) + '</strong><span class="used">' +
+          (r.highest ? "Highest number used: " + r.highest : "None made yet") + "</span></td>" +
+        '<td class="c-prefix" data-label="Prefix"><input data-f="prefix" maxlength="8" value="' + App.esc(r.prefix) + '" aria-label="Prefix for ' + App.esc(r.label) + '" autocomplete="off" spellcheck="false"></td>' +
+        '<td class="c-sep" data-label="Separator"><select data-f="separator" aria-label="Separator">' + seps + "</select></td>" +
+        '<td class="c-dig" data-label="Digits"><select data-f="digits" aria-label="Digits">' + digits + "</select></td>" +
+        '<td class="c-next" data-label="Next number"><input data-f="next_number" type="number" min="' + (r.highest + 1) + '" step="1" value="' + r.next_number + '" aria-label="Next number"></td>' +
+        '<td class="result" data-label="Next record gets"><span class="code" data-out>' + App.esc(r.next_code) + "</span></td></tr>";
+    }).join("");
+    preview();
+  }
+  function read(tr) {
+    const v = (f) => App.$('[data-f="' + f + '"]', tr).value;
+    return { key: tr.dataset.key, prefix: v("prefix").trim().toUpperCase(), separator: v("separator"), digits: parseInt(v("digits"), 10), next_number: parseInt(v("next_number"), 10) };
+  }
+  function preview() {
+    App.$$("tr[data-key]", tbody).forEach((tr) => {
+      const r = read(tr), old = saved.find((s) => s.key === r.key);
+      const changed = r.prefix !== old.prefix || r.separator !== old.separator || r.digits !== old.digits || r.next_number !== old.next_number;
+      tr.classList.toggle("changed", changed);
+      App.$("[data-out]", tr).textContent = changed ? fmt(r.prefix, r.separator, r.digits, r.next_number) : old.next_code;
+    });
+  }
+  tbody.addEventListener("input", preview);
+  tbody.addEventListener("change", preview);
+  App.$("#undo").onclick = () => draw(saved);
+  App.$("#form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = App.$("#save"); App.busy(btn, true);
+    try {
+      const series = App.$$("tr[data-key]", tbody).map(read);
+      const r = await App.api("/api/master/numbering/", { method: "PUT", data: { series } });
+      draw(r.series); App.ok(r.detail);
+    } catch (err) { App.alertBox(err.message, "Not saved"); } finally { App.busy(btn, false); }
+  });
+  App.api("/api/master/numbering/").then((r) => { limits = r; draw(r.series); }).catch(App.fail);
+})();
+</script>
+{% endblock %}

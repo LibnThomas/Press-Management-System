@@ -2,7 +2,7 @@
 {% block title %}Estimation{% endblock %}
 {% block page_title %}Estimation{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Estimation</h1><div class="muted">Quick price estimate for a party – printed as "This is not an Invoice".</div></div>
+<div class="page-head"><div><h1>Estimation <span class="muted" id="est-no" style="font-size:1rem;font-weight:500"></span></h1><div class="muted">Quick price estimate for a party – printed as "This is not an Invoice".</div></div></div>
 <div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(260px,1fr)">
   <div class="card">
     <form id="form" autocomplete="off">
@@ -37,6 +37,7 @@
   F("quantity").addEventListener("input", setAmount); F("rate").addEventListener("input", setAmount);
 
   function render() {
+    App.$("#est-no").textContent = est && est.code ? "· " + est.code : "";
     App.renderTable(App.$("#items"), {
       rows: est ? est.items : [], empty: "No items added.",
       columns: [{ label: "Sl", render: (r) => est.items.indexOf(r) + 1 }, { key: "product_name", label: "Product Name" },
@@ -52,7 +53,7 @@
     const rows = await App.api("/api/estimates/");
     App.renderTable(App.$("#recent"), {
       rows: rows.slice(0, 15), empty: "None yet.",
-      columns: [{ key: "id", label: "#" }, { key: "party_name", label: "Party" }, { label: "Total", num: true, render: (r) => App.money(r.total) }],
+      columns: [{ key: "code", label: "No", cls: "nowrap" }, { key: "party_name", label: "Party" }, { label: "Total", num: true, render: (r) => App.money(r.total) }],
       onRowClick: async (r) => { est = await App.api("/api/estimates/" + r.id + "/"); F("party_name").value = est.party_name; render(); },
     });
   }

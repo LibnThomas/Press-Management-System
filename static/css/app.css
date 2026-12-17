@@ -177,6 +177,12 @@ h3 { font-size: 1rem; }
 .notice-list li:last-child { border-bottom: 0; }
 .notice-list .count { font-weight: 700; min-width: 2.2rem; text-align: center; border-radius: 999px; background: var(--primary-50); color: var(--primary-700); padding: 0 .55rem; }
 .notice-list .count.hot { background: var(--danger-50); color: var(--danger); }
+/* dashboard rows that open the Order Tracker */
+.notice-list li > a.notice-link { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: .5rem;
+  margin: -.55rem -.4rem; padding: .55rem .4rem; border-radius: 8px; color: inherit; text-decoration: none; }
+.notice-list li > a.notice-link:hover, .notice-list li > a.notice-link:focus-visible { background: var(--primary-50); text-decoration: none; }
+.notice-list li > a.notice-link::after { content: "\203A"; margin-left: -.2rem; color: var(--muted); font-size: 1.1rem; line-height: 1; }
+.notice-list li > a.notice-link .count { margin-left: auto; }
 
 /* ---------------------------------------------------------------- forms */
 .field { display: flex; flex-direction: column; gap: .3rem; min-width: 0; }

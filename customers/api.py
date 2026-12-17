@@ -2,20 +2,20 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api_utils import IsOffice, error, search_filter
-from core.models import Counter
+from core import numbering
 
 from .models import Customer
 from .serializers import CustomerSerializer
 
 
 class CustomerListAPI(APIView):
-    """GET ?search= (ID, name or phone) / POST new customer."""
+    """GET ?search= (number, name or phone) / POST new customer."""
 
     permission_classes = [IsOffice]
 
     def get(self, request):
         qs = search_filter(Customer.objects.all(), request.query_params.get("search"),
-                           ["id", "name", "phone", "email", "gstin"])
+                           ["code", "name", "phone", "email", "gstin"])
         return Response(CustomerSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -29,7 +29,7 @@ class CustomerNextIdAPI(APIView):
     permission_classes = [IsOffice]
 
     def get(self, request):
-        return Response({"next_id": Counter.peek("customer", Customer)})
+        return Response({"next_code": numbering.peek("customer")})
 
 
 class CustomerDetailAPI(APIView):

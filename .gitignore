@@ -5,6 +5,7 @@ __pycache__/
 venv/
 db.sqlite3
 staticfiles/
+.deploy.local
 media/
 *.log
 .DS_Store

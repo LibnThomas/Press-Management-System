@@ -5,7 +5,8 @@ from .models import (InkSupplier, MaterialSupplier, PaperCatalog, PaperProduct, 
                      PaperSupplier, PrintingProvider)
 
 CONTACT_FIELDS = ["contact1_name", "contact1_phone", "contact2_name", "contact2_phone"]
-SUPPLIER_FIELDS = ["id", "name", "place", "address", "phone"]
+SUPPLIER_FIELDS = ["id", "code", "name", "place", "address", "phone"]
+READ_ONLY = ["id", "code"]
 
 
 class PaperSupplierSerializer(serializers.ModelSerializer):
@@ -13,7 +14,7 @@ class PaperSupplierSerializer(serializers.ModelSerializer):
         model = PaperSupplier
         fields = SUPPLIER_FIELDS + CONTACT_FIELDS + [
             "contact3_name", "contact3_phone", "contact4_name", "contact4_phone"]
-        read_only_fields = ["id"]
+        read_only_fields = READ_ONLY
 
 
 class PaperProductSerializer(serializers.ModelSerializer):
@@ -28,8 +29,8 @@ class PaperProductSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PaperProduct
-        fields = ["id", "supplier_id", "supplier", "family", "paper", "gsm", "unit", "cost", "note"]
-        read_only_fields = ["id"]
+        fields = ["id", "code", "supplier_id", "supplier", "family", "paper", "gsm", "unit", "cost", "note"]
+        read_only_fields = READ_ONLY
 
     def validate(self, attrs):
         if self.instance is None:
@@ -74,12 +75,13 @@ class PaperProductRowSerializer(serializers.ModelSerializer):
     """Flat row for the Paper Suppliers list."""
 
     supplier_id = serializers.IntegerField(source="supplier.id")
+    supplier_code = serializers.CharField(source="supplier.code", allow_null=True)
     name = serializers.CharField(source="supplier.name")
     phone = serializers.CharField(source="supplier.phone")
 
     class Meta:
         model = PaperProduct
-        fields = ["supplier_id", "name", "phone", "id", "family", "paper", "gsm", "unit", "cost", "note"]
+        fields = ["supplier_id", "supplier_code", "name", "phone", "id", "code", "family", "paper", "gsm", "unit", "cost", "note"]
 
 
 class PaperCatalogSerializer(serializers.ModelSerializer):
@@ -92,7 +94,7 @@ class InkSupplierSerializer(serializers.ModelSerializer):
     class Meta:
         model = InkSupplier
         fields = SUPPLIER_FIELDS + CONTACT_FIELDS + ["family", "colour", "unit", "avg_cost", "note"]
-        read_only_fields = ["id"]
+        read_only_fields = READ_ONLY
 
 
 class PrintingProviderSerializer(serializers.ModelSerializer):
@@ -103,14 +105,14 @@ class PrintingProviderSerializer(serializers.ModelSerializer):
             "rate1_single", "rate1_double", "rate2_single", "rate2_double", "rate3_single",
             "rate3_double", "rate4_single", "rate4_double", "rate5_single", "rate5_double", "note",
         ]
-        read_only_fields = ["id"]
+        read_only_fields = READ_ONLY
 
 
 class MaterialSupplierSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaterialSupplier
-        fields = ["id", "name", "place", "address", "phone", "product_name", "unit", "rate"]
-        read_only_fields = ["id"]
+        fields = ["id", "code", "name", "place", "address", "phone", "product_name", "unit", "rate"]
+        read_only_fields = READ_ONLY
 
 
 class PaperSellingPriceSerializer(serializers.ModelSerializer):

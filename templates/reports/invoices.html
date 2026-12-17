@@ -29,7 +29,7 @@
       App.$("#sub").textContent = "Billing Report (" + (d.status === "paid" ? "Finished" : "Pending") + ") · " + App.date(d.date_from) + " to " + App.date(d.date_to);
       App.renderTable(App.$("#table"), {
         rows: d.results, empty: "No bills in this period.",
-        columns: [{ label: "Sl No", render: (r) => d.results.indexOf(r) + 1 }, { key: "number", label: "Invoice No" },
+        columns: [{ label: "Sl No", render: (r) => d.results.indexOf(r) + 1 }, { key: "code", label: "Invoice No" },
           { label: "Date", render: (r) => App.date(r.date) }, { key: "customer_name", label: "Customer Name" },
           { label: "Amount", num: true, render: (r) => App.money(r.total) }],
       });

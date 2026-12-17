@@ -1,0 +1,27 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#ffffff">
+  <title>{% block title %}{% endblock %} · {% firstof company.name "Press Management System" %}</title>
+  <link rel="icon" href="{% if company %}{{ company.icon_url }}{% else %}{% static 'img/favicon.png' %}?v=2{% endif %}">
+  {% include "partials/error_style.html" %}
+</head>
+<body>
+  <main class="err-card">
+    <img class="err-logo" src="{% if company %}{{ company.logo_url }}{% else %}{% static 'img/logo.png' %}?v=2{% endif %}" alt="" width="88" height="88">
+    {% block code %}{% endblock %}
+    <h1>{% block heading %}{% endblock %}</h1>
+    <p>{% block message %}{% endblock %}</p>
+    <div class="err-actions">{% block actions %}
+      <a class="err-btn" href="/">Go to the dashboard</a>
+      <button class="err-btn light" type="button" onclick="if (history.length > 1) history.back(); else location.assign('/');">Go back</button>
+    {% endblock %}</div>
+    {% block extra %}{% endblock %}
+    <div class="err-foot">{% firstof company.name "Press Management System" %}</div>
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

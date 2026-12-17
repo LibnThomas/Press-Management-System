@@ -16,21 +16,23 @@ class InvoiceSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
     cgst = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
     sgst = serializers.DecimalField(max_digits=14, decimal_places=2, read_only=True)
+    customer_code = serializers.CharField(source="customer.code", read_only=True, default=None)
 
     class Meta:
         model = Invoice
-        fields = ["number", "date", "customer", "customer_name", "customer_address", "customer_phone",
+        fields = ["number", "code", "date", "customer", "customer_code", "customer_name", "customer_address", "customer_phone",
                   "customer_email", "customer_gstin", "status", "status_display", "total", "total_tax", "cgst",
                   "sgst", "amount_in_words", "paid_on", "items"]
-        read_only_fields = ["number", "status", "total", "total_tax", "amount_in_words", "paid_on"]
+        read_only_fields = ["number", "code", "status", "total", "total_tax", "amount_in_words", "paid_on"]
 
 
 class InvoiceRowSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source="get_status_display", read_only=True)
+    customer_code = serializers.CharField(source="customer.code", read_only=True, default=None)
 
     class Meta:
         model = Invoice
-        fields = ["number", "date", "customer", "customer_name", "customer_phone", "total", "status",
+        fields = ["number", "code", "date", "customer", "customer_code", "customer_name", "customer_phone", "total", "status",
                   "status_display", "paid_on"]
 
 
@@ -46,5 +48,5 @@ class EstimateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Estimate
-        fields = ["id", "party_name", "date", "total", "items"]
-        read_only_fields = ["id", "total"]
+        fields = ["id", "code", "party_name", "date", "total", "items"]
+        read_only_fields = ["id", "code", "total"]

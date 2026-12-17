@@ -4,6 +4,7 @@ from django.db import models
 from django.utils import timezone
 
 from core.api_utils import amount_in_words
+from core import numbering
 from core.models import Counter
 
 
@@ -20,6 +21,7 @@ class Invoice(models.Model):
     ]
 
     number = models.PositiveIntegerField("Invoice no", primary_key=True, editable=False)
+    code = models.CharField("Invoice no", max_length=24, unique=True, null=True, blank=True, editable=False)  # INV-0012: the number printed on the bill
     date = models.DateField(default=timezone.localdate)
     customer = models.ForeignKey(
         "customers.Customer", on_delete=models.SET_NULL, null=True, blank=True, related_name="invoices"
@@ -41,11 +43,12 @@ class Invoice(models.Model):
         ordering = ["-number"]
 
     def __str__(self):
-        return f"Invoice {self.number}"
+        return f"Invoice {self.code or self.number}"
 
     def save(self, *args, **kwargs):
         if not self.number:
             self.number = Counter.take("invoice", Invoice, "number")
+        numbering.stamp(self, "invoice", kwargs)
         super().save(*args, **kwargs)
 
     @property
@@ -98,6 +101,7 @@ class InvoiceItem(models.Model):
 class Estimate(models.Model):
     """Quick price estimate for a party (old `estimate` table) - 'This is not an Invoice'."""
 
+    code = models.CharField("Estimate no", max_length=24, unique=True, null=True, blank=True, editable=False)
     party_name = models.CharField(max_length=200)
     date = models.DateField(default=timezone.localdate)
     total = models.DecimalField(max_digits=14, decimal_places=2, default=0)
@@ -107,7 +111,11 @@ class Estimate(models.Model):
         ordering = ["-id"]
 
     def __str__(self):
-        return f"Estimate {self.id} - {self.party_name}"
+        return f"Estimate {self.code or self.id} - {self.party_name}"
+
+    def save(self, *args, **kwargs):
+        numbering.stamp(self, "estimate", kwargs)
+        super().save(*args, **kwargs)
 
     def recalculate(self):
         self.total = self.items.aggregate(t=models.Sum("amount"))["t"] or Decimal("0")
@@ -126,14 +134,14 @@ class EstimateItem(models.Model):
 
 
 class InstantCounter:
-    """Reference numbers for instant ("free concept") bill items: CP1, CP2, ..."""
+    """Reference numbers for instant ("free concept") bill items: CP-0001, CP-0002, ... (series "instant")."""
 
-    NAME = "instant_bill"
+    NAME = "instant_bill"  # the old counter (CP1, CP2 …), only read when the numbering is installed
 
     @classmethod
     def peek(cls):
-        return f"CP{Counter.peek(cls.NAME)}"
+        return numbering.peek("instant")
 
     @classmethod
     def take(cls):
-        return f"CP{Counter.take(cls.NAME)}"
+        return numbering.issue("instant")

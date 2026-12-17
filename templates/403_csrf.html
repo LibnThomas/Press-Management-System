@@ -1,0 +1,9 @@
+{% extends "error_page.html" %}
+{% block title %}Please reload the page{% endblock %}
+{% block code %}<span class="err-code warn">Security check</span>{% endblock %}
+{% block heading %}Please reload the page and try again{% endblock %}
+{% block message %}The page was open for a long time or your login changed, so the security check didn't pass. Nothing was saved. Reload the page and try again.{% endblock %}
+{% block actions %}
+  <button class="err-btn" type="button" onclick="location.reload()">Reload the page</button>
+  <a class="err-btn light" href="/">Go to the dashboard</a>
+{% endblock %}

@@ -23,8 +23,10 @@ urlpatterns = [
     path("search/", search_api.SearchAPI.as_view(), name="api-search"),
     # master login only: module on / off switches
     path("master/modules/", master_api.ModulesAPI.as_view(), name="api-master-modules"),
+    path("master/numbering/", master_api.NumberingAPI.as_view(), name="api-master-numbering"),
     path("master/backups/", system_api.BackupsAPI.as_view(), name="api-master-backups"),
     path("master/backups/restore/", system_api.BackupRestoreAPI.as_view(), name="api-master-backup-restore"),
+    path("master/backups/upload/", system_api.BackupUploadAPI.as_view(), name="api-master-backup-upload"),
     path("master/backups/download/", system_api.BackupDownloadAPI.as_view(), name="api-master-backup-download"),
     path("master/backups/folders/", system_api.BackupFoldersAPI.as_view(), name="api-master-backup-folders"),
     path("master/theme/", system_api.ThemeAPI.as_view(), name="api-master-theme"),
@@ -53,6 +55,7 @@ urlpatterns = [
     # work orders, quotes, production, delivery
     path("orders/", orders.OrderListAPI.as_view(), name="api-orders"),
     path("orders/next-id/", orders.OrderNextIdAPI.as_view()),
+    path("orders/tracker/", orders.OrderTrackerAPI.as_view(), name="api-order-tracker"),
     path("orders/lookups/", orders.OrderLookupsAPI.as_view()),
     path("orders/<int:pk>/", orders.OrderDetailAPI.as_view(), name="api-order"),
     path("orders/<int:pk>/progress/", orders.OrderProgressAPI.as_view()),

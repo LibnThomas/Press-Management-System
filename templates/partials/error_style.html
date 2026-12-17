@@ -1,0 +1,36 @@
+{% comment %}Styles of the "can't reach the system" page and the error pages: self-contained (no style sheet to load),
+in the colours of the chosen theme (brand, from core.themes.brand_colours; purple when unknown).{% endcomment %}
+<style>
+  :root { --e-primary: {{ brand.primary|default:"#8e24aa" }}; --e-dark: {{ brand.dark|default:"#5b1170" }};
+          --e-soft: {{ brand.soft|default:"#f4e9f7" }}; --e-on: {{ brand.on_primary|default:"#ffffff" }};
+          --e-text: #1f2333; --e-muted: #6b7085; --e-border: #e3e5ee; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1.25rem;
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif; color: var(--e-text);
+    background: radial-gradient(circle at 18% 8%, var(--e-soft) 0, transparent 42%),
+                radial-gradient(circle at 92% 92%, var(--e-soft) 0, transparent 40%), #f5f6fa; }
+  .err-card { width: min(460px, 100%); background: #fff; border-radius: 18px; padding: 2rem 1.75rem 1.4rem; text-align: center;
+    box-shadow: 0 20px 60px rgba(40, 20, 70, .14); }
+  .err-logo { display: block; width: 88px; height: 88px; margin: 0 auto 1rem; border-radius: 50%; object-fit: contain; background: #fff;
+    box-shadow: 0 0 0 1px var(--e-border); }
+  .err-code { display: inline-block; margin-bottom: .65rem; padding: .2rem .75rem; border-radius: 99px; background: var(--e-soft);
+    color: var(--e-dark); font-size: .74rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+  .err-code.warn { background: #fff1d6; color: #8a5300; }
+  h1 { margin: 0 0 .5rem; font-size: 1.35rem; line-height: 1.25; color: var(--e-text); }
+  p { margin: 0 0 1.25rem; color: var(--e-muted); }
+  .err-actions { display: flex; gap: .6rem; justify-content: center; flex-wrap: wrap; }
+  .err-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-width: 150px; min-height: 42px;
+    padding: .6rem 1.1rem; border-radius: 10px; border: 1px solid var(--e-primary); background: var(--e-primary); color: var(--e-on);
+    font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; touch-action: manipulation; }
+  .err-btn:hover { filter: brightness(.94); }
+  .err-btn.light { background: #fff; color: var(--e-dark); border-color: var(--e-border); }
+  .err-btn:focus-visible { outline: 3px solid var(--e-soft); outline-offset: 2px; }
+  .err-status { display: flex; align-items: center; justify-content: center; gap: .5rem; margin-top: 1.1rem; font-size: .86rem; color: var(--e-muted); }
+  .err-dot { width: 9px; height: 9px; border-radius: 50%; background: #f0a020; animation: err-pulse 1.2s ease-in-out infinite; }
+  .err-status.ok .err-dot { background: #2e9e4f; animation: none; }
+  @keyframes err-pulse { 50% { opacity: .25; } }
+  .err-note { margin-top: 1rem; padding: .6rem .8rem; border-radius: 10px; background: var(--e-soft); color: var(--e-dark); font-size: .85rem; }
+  .err-foot { margin-top: 1.4rem; padding-top: .9rem; border-top: 1px solid var(--e-border); font-size: .8rem; color: var(--e-muted); }
+  @media (max-width: 480px) { .err-card { padding: 1.6rem 1.2rem 1.2rem; } .err-btn { flex: 1 1 100%; } }
+</style>

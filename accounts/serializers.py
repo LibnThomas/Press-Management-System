@@ -13,8 +13,8 @@ class EmployeeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Employee
-        fields = ["id", "name", "address", "phone", "email", "department", "username", "password"]
-        read_only_fields = ["id"]
+        fields = ["id", "code", "name", "address", "phone", "email", "department", "username", "password"]
+        read_only_fields = ["id", "code"]
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

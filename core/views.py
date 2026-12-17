@@ -145,8 +145,9 @@ class InvoicePrint(PageView):
         # which copy this print is (?copy=original|duplicate|triplicate): its box is ticked
         copy = self.request.GET.get("copy", "")
         ctx["copy"] = copy if copy in dict(INVOICE_COPIES) else ""
+        ctx["copy_label"] = dict(INVOICE_COPIES).get(ctx["copy"], "")  # shown on every page of a long bill
         ctx["copy_types"] = INVOICE_COPIES
-        ctx["filler_rows"] = range(max(0, 12 - len(items)))
+        ctx["filler_rows"] = range(max(0, 12 - len(items)))  # only if the page script cannot lay out the pages
         return ctx
 
 

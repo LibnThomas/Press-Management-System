@@ -7,7 +7,7 @@
   async function fresh() {
     App.clearForm(form);
     const r = await App.api(API + "next-id/");
-    form.elements["id"].value = r.next_id;
+    form.elements["code"].value = r.next_code;
     form.elements["name"].focus();
   }
   async function init() {
@@ -15,7 +15,7 @@
       if (id) {
         const d = await App.api(API + id + "/");
         App.fillForm(form, d);
-        App.$("#heading").textContent = d.id + " · " + d.name;
+        App.$("#heading").textContent = d.code + " · " + d.name;
         App.$("#save").textContent = "Update";
         App.$("#delete").classList.remove("hidden");
         if (window.onRecordLoaded) window.onRecordLoaded(d);
@@ -28,7 +28,7 @@
     try {
       const data = window.collectForm ? window.collectForm() : App.readForm(form);
       if (id) { await App.api(API + id + "/", { method: "PUT", data }); App.ok("The details have been updated successfully."); }
-      else { const d = await App.api(API, { method: "POST", data }); App.ok("Saved successfully (ID " + d.id + ")."); await fresh(); }
+      else { const d = await App.api(API, { method: "POST", data }); App.ok("Saved successfully (" + d.code + ")."); await fresh(); }
     } catch (err) { App.fail(err); }
     App.busy(btn, false);
   });

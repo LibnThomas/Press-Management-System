@@ -1,0 +1,52 @@
+{% extends "error_page.html" %}
+{% block title %}Can't reach the system{% endblock %}
+{% block code %}<span class="err-code warn">Not connected</span>{% endblock %}
+{% block heading %}We can't reach the system right now{% endblock %}
+{% block message %}The computer that runs the Press Management System may be switched off, restarting or without internet. Nothing you saved is lost.{% endblock %}
+{% block actions %}
+  <button class="err-btn" type="button" id="err-retry">Try again</button>
+{% endblock %}
+{% block extra %}
+  <div class="err-status" id="err-status" role="status"><span class="err-dot"></span><span id="err-status-text">Trying again in a few seconds…</span></div>
+  <div class="err-note" id="err-preview" hidden>This is a preview: people see this page instead of an error page whenever the system can't be reached.</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  // Shown by the service worker (templates/sw.js) at the address that could not be opened.
+  // It checks /healthz now and then and opens the page as soon as the system answers.
+  const text = document.getElementById("err-status-text"), box = document.getElementById("err-status");
+  document.getElementById("err-retry").addEventListener("click", () => location.reload());
+  if (location.pathname === "/offline/") {  // opened directly: a preview, nothing to wait for
+    box.hidden = true;
+    document.getElementById("err-preview").hidden = false;
+    return;
+  }
+  let wait = 5, timer = null;
+  async function check() {
+    text.textContent = "Checking the connection…";
+    try {
+      const res = await fetch("/healthz", { cache: "no-store" });
+      if (res.ok && (await res.text()).trim() === "ok") {
+        box.classList.add("ok");
+        text.textContent = "Connected again. Opening the page…";
+        location.reload();
+        return;
+      }
+    } catch (e) { /* still not reachable */ }
+    wait = Math.min(wait + 5, 30);
+    let left = wait;
+    text.textContent = "Trying again in " + left + " seconds…";
+    clearInterval(timer);
+    timer = setInterval(() => {
+      left -= 1;
+      if (left > 0) { text.textContent = "Trying again in " + left + " second" + (left === 1 ? "" : "s") + "…"; return; }
+      clearInterval(timer);
+      check();
+    }, 1000);
+  }
+  window.addEventListener("online", check);
+  setTimeout(check, 4000);
+})();
+</script>
+{% endblock %}

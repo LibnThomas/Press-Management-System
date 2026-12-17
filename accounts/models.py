@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 
+from core import numbering
 from core.models import Counter
 
 
@@ -16,6 +17,7 @@ class Employee(models.Model):
     ]
 
     id = models.PositiveIntegerField(primary_key=True, editable=False)
+    code = models.CharField("Employee no", max_length=24, unique=True, null=True, blank=True, editable=False)
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="employee")
     name = models.CharField(max_length=150)
     address = models.TextField(blank=True)
@@ -28,11 +30,12 @@ class Employee(models.Model):
         ordering = ["id"]
 
     def __str__(self):
-        return f"{self.id} - {self.name}"
+        return f"{self.code or self.id} - {self.name}"
 
     def save(self, *args, **kwargs):
         if not self.id:
             self.id = Counter.take("employee", Employee)
+        numbering.stamp(self, "employee", kwargs)
         super().save(*args, **kwargs)
 
     @property

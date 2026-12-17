@@ -17,6 +17,7 @@ from orders.models import Order
 from orders.serializers import OrderRowSerializer
 
 from .api_utils import IsAdminRole, IsOffice, error
+from .modules import disabled_keys, is_master
 from .models import CompanyProfile
 
 ACTIVE = ["pending", "processing"]
@@ -51,6 +52,8 @@ class DashboardAPI(APIView):
             "quotes": Order.objects.filter(is_quote=True).count(),
             "pending_bills": pending_bills["n"] or 0,
             "pending_amount": pending_bills["amount"] or 0,
+            # the notification rows open the Order Tracker, unless that module is turned off
+            "tracker": is_master(request.user) or "order_tracker" not in disabled_keys(request),
             "due_soon": OrderRowSerializer(
                 active.filter(delivery_date__lte=today + timedelta(days=1)).order_by("delivery_date")[:8],
                 many=True).data,
@@ -97,7 +100,7 @@ class InvoiceReportAPI(APIView):
         qs = Invoice.objects.filter(date__gte=date_from, date__lte=date_to)
         if status in ("paid", "pending", "draft"):
             qs = qs.filter(status=status)
-        rows = [{"number": i.number, "date": i.date, "customer_name": i.customer_name, "total": i.total,
+        rows = [{"number": i.number, "code": i.code, "date": i.date, "customer_name": i.customer_name, "total": i.total,
                  "status": i.get_status_display()} for i in qs.order_by("date", "number")]
         return Response({"date_from": date_from, "date_to": date_to, "status": status, "results": rows,
                          "total": sum((r["total"] for r in rows), 0)})

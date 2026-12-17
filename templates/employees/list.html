@@ -16,7 +16,7 @@
       const rows = await App.api("/api/employees/?search=" + encodeURIComponent(App.$("#search").value));
       App.renderTable(App.$("#table"), {
         rows, empty: "No employees.",
-        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "address", label: "Address" }, { key: "phone", label: "Contact" },
+        columns: [{ key: "code", label: "Employee No", cls: "nowrap" }, { key: "name", label: "Name" }, { key: "address", label: "Address" }, { key: "phone", label: "Contact" },
           { key: "email", label: "Email" }, { key: "department", label: "Section" }, { key: "username", label: "User Name" }],
         onRowClick: (r) => { window.location = "/employees/" + r.id + "/"; },
       });

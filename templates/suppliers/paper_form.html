@@ -9,7 +9,7 @@
       <div class="card-title">Supplier Details
         <label class="check small" id="existing-wrap"><input type="checkbox" id="existing"> Add product to an existing supplier</label></div>
       <div class="grid grid-2">
-        <div class="field"><label>Supplier ID</label>
+        <div class="field"><label>Supplier No</label>
           <input id="sup-id" readonly>
           <select id="sup-pick" class="hidden"><option value="">Select supplier</option></select></div>
         <div class="field"><label>Name *</label><input name="name"></div>
@@ -28,7 +28,7 @@
       {% endfor %}
     </div>
     <div class="card">
-      <div class="card-title">Product Details <span class="sub">Product ID <strong id="prod-id">–</strong></span></div>
+      <div class="card-title">Product Details <span class="sub">Paper No <strong id="prod-id">–</strong></span></div>
       <div class="grid grid-2">
         <div class="field"><label>Family *</label><input data-p="family" list="dl-families"></div>
         <div class="field"><label>Paper *</label><input data-p="paper" list="dl-papers"></div>
@@ -61,7 +61,7 @@
     const [c, s] = await Promise.all([App.api("/api/suppliers/paper/catalog/"), App.api("/api/suppliers/paper/suppliers/")]);
     catalog = c.items; suppliers = s;
     App.setOptions("#dl-families", c.families); App.setOptions("#dl-papers", c.papers);
-    App.setOptions("#sup-pick", s.map((x) => ({ value: x.id, label: x.id + " – " + x.name })), "Select supplier");
+    App.setOptions("#sup-pick", s.map((x) => ({ value: x.id, label: (x.code || x.id) + " – " + x.name })), "Select supplier");
   }
   prod("family").addEventListener("change", () => {
     const f = prod("family").value.toLowerCase();
@@ -81,7 +81,7 @@
   });
   async function nextIds() {
     const r = await App.api("/api/suppliers/paper/next-ids/");
-    App.$("#sup-id").value = r.supplier_id; App.$("#prod-id").textContent = r.product_id;
+    App.$("#sup-id").value = r.supplier_code; App.$("#prod-id").textContent = r.product_code;
   }
   async function init() {
     try {
@@ -89,7 +89,7 @@
       if (id) {
         product = await App.api("/api/suppliers/paper/" + id + "/");
         App.fillForm(form, product.supplier);
-        App.$("#sup-id").value = product.supplier.id; App.$("#prod-id").textContent = product.id;
+        App.$("#sup-id").value = product.supplier.code; App.$("#prod-id").textContent = product.code;
         ["family", "paper", "gsm", "unit", "cost", "note"].forEach((k) => prod(k).value = product[k] ?? "");
         prod("family").readOnly = true; prod("paper").readOnly = true;
         App.$("#heading").textContent = product.supplier.name + " · " + product.family + " " + product.paper;

@@ -9,7 +9,7 @@
   <title>Login · {{ company.name }}</title>
   <link rel="icon" href="{{ company.icon_url }}">
 {% include "partials/share_meta.html" %}
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=14">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=15">
   {% if theme_css %}<style id="theme-custom">{{ theme_css|safe }}</style>{% endif %}
 </head>
 <body>
@@ -31,7 +31,7 @@
     <p class="muted small center mt-2 mb-0">Press Management System</p>
   </form>
 </div>
-<script src="{% static 'js/app.js' %}?v=12"></script>
+<script src="{% static 'js/app.js' %}?v=14"></script>
 <script>
 (function () {
   const form = App.$("#login-form");

@@ -9,7 +9,7 @@ and pages it is allowed to open, and nothing from a module the master login has 
 
 Matching: every word typed must appear somewhere in the record (any field, any case), so
 "manu a4" finds "A4 Manu paper". A phone number typed with spaces or dashes also matches the
-number stored without them, and a plain number also finds the order / bill / record with that number.
+number stored without them, and a record number finds that record: "INV-0012", "inv12", "0012" or "12".
 The whole feature is the "Global Search" module in Master -> Modules.
 """
 import re
@@ -22,6 +22,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .api_utils import OFFICE_ROLES, ROLE_ADMIN, user_role
+from . import numbering
 from .modules import disabled_keys, is_master, module_for
 
 MIN_LENGTH = 3      # letters needed before searching (a number needs only 1: it is looked up as an ID)
@@ -40,6 +41,8 @@ PAGES = [
     ("New Order", "Work Orders", "/orders/new/", "work order job add create", OFFICE),
     ("Magazine Order", "Work Orders", "/orders/new/?kind=magazine", "magazine book cover inner pages", OFFICE),
     ("Consult Orders", "Work Orders", "/orders/list/", "work orders list all orders view", OFFICE),
+    ("Order Tracker", "Work Orders", "/orders/tracker/",
+     "all orders filter status due exceeded overdue today tomorrow dtp printing binding delivered billed paid", OFFICE),
     ("Quotes", "Work Orders", "/quotes/", "quote quotation list", OFFICE),
     ("New Quote", "Work Orders", "/orders/new/?quote=1", "quote quotation add create", OFFICE),
     ("Copy Order", "Work Orders", "/orders/copy/", "repeat duplicate reorder", OFFICE),
@@ -82,6 +85,7 @@ PAGES = [
     ("Modules", "Master", "/master/modules/", "turn on off modules", MASTER),
     ("Database Backups", "Master", "/master/backups/", "backup restore", MASTER),
     ("Theme", "Master", "/master/theme/", "colours colors theme", MASTER),
+    ("Numbering", "Master", "/master/numbering/", "record numbers prefix invoice number format", MASTER),
 ]
 
 
@@ -117,8 +121,8 @@ class Terms:
         text = re.sub(r"\s+", " ", (text or "").strip())[:120]
         self.text = text
         self.words = [w for w in text.split(" ") if w][:MAX_WORDS]
-        bare = text.lstrip("#")
-        self.number = int(bare) if bare.isdigit() and len(bare) <= 9 else None
+        parsed = numbering.parse(text) if len(text) <= 24 else None
+        self.number = parsed[1] if parsed and parsed[1] < 10 ** 9 else None  # a record number was typed
         digits = re.sub(r"\D", "", text)
         # "98470 12345" or "+91-98470-12345" also matches "9847012345"
         self.digits = digits if len(digits) >= 5 and re.fullmatch(r"[\d\s+\-().]+", text) else ""
@@ -144,7 +148,8 @@ def where(terms, fields, phone_fields=(), id_field=None):
             for field in phone_fields:
                 cond |= Q(**{f"{field}__icontains": terms.digits})
     if id_field and terms.number is not None:
-        cond = Q(**{id_field: terms.number}) if cond is None else cond | Q(**{id_field: terms.number})
+        by_number = numbering.number_query(terms.text, id_field)
+        cond = by_number if cond is None else cond | by_number
     return cond
 
 
@@ -152,7 +157,7 @@ def ranked(qs, terms, title_field, id_field=None):
     """Best matches first: the number itself, then titles that start with the text, then the rest."""
     whens = []
     if id_field and terms.number is not None:
-        whens.append(When(**{id_field: terms.number, "then": Value(0)}))
+        whens.append(When(numbering.number_query(terms.text, id_field), then=Value(0)))
     if terms.text:
         whens.append(When(**{f"{title_field}__iexact": terms.text, "then": Value(1)}))
         whens.append(When(**{f"{title_field}__istartswith": terms.words[0], "then": Value(2)}))
@@ -253,18 +258,18 @@ def search_customers(terms, access, limit):
     contacts = [f"contact{n}_{k}" for n in range(1, 5) for k in ("name", "phone")]
     total, rows = search_model(
         Customer, terms, ["name", "phone", "address", "email", "gstin", *contacts], "name", limit,
-        order=("name",), phone_fields=["phone", *[c for c in contacts if c.endswith("phone")]], id_field="id")
+        order=("name",), phone_fields=["phone", *[c for c in contacts if c.endswith("phone")]], id_field="code")
     items = []
     for c in rows:
         hint = "" if terms.matches(c.name) else contact_hint(terms, c, 4)
         if not hint and terms.matches(c.gstin):
             hint = "GSTIN: " + c.gstin
-        items.append({"title": c.name, "sub": join(f"Customer #{c.id}", c.phone, first_line(c.address), c.email),
+        items.append({"title": c.name, "sub": join(c.code, c.phone, first_line(c.address), c.email),
                       "hint": hint, "url": f"/customers/{c.id}/"})
     return group("customers", "Customers", "i-users", total, items, "/customers/") if total else None
 
 
-ORDER_FIELDS = ["job_title", "customer_name", "customer_phone", "customer_email", "description",
+ORDER_FIELDS = ["job_title", "quote_code", "customer_name", "customer_phone", "customer_email", "description",
                 "finish_format", "inks", "sections__paper", "sections__paper_family", "sections__supplier",
                 "sections__printing_press"]
 
@@ -285,7 +290,7 @@ def order_items(terms, rows, url_for):
             status = ("Magazine quote" if o.is_quote else "Magazine · " + status)
         tone = "" if o.is_quote else ("good" if o.status in ("finished", "admin") else "warn")
         items.append({
-            "title": f"#{o.id} {o.job_title}",
+            "title": f"{o.code} {o.job_title}",
             "sub": join(o.customer_name, o.customer_phone,
                         f"Delivery {ddmmyyyy(o.delivery_date)}" if o.delivery_date else "",
                         f"{o.copies} copies" if o.copies else ""),
@@ -300,7 +305,7 @@ def search_orders(terms, access, limit, quotes=False):
         if not (access.office and access.module_on("quotes")):
             return None
     elif access.office:
-        if not access.module_on("consult_orders", "new_order", "production_monitor"):
+        if not access.module_on("consult_orders", "order_tracker", "new_order", "production_monitor"):
             return None
     elif access.role in ("DTP", "Printing", "Binding"):
         # production staff open the A4 job sheet of a work order
@@ -311,7 +316,7 @@ def search_orders(terms, access, limit, quotes=False):
         return None
     base = Order.objects.filter(is_quote=quotes)
     total, rows = search_model(Order, terms, ORDER_FIELDS, "job_title", limit, order=("-id",),
-                               phone_fields=["customer_phone"], id_field="id", base=base, related=("sections",))
+                               phone_fields=["customer_phone"], id_field="code", base=base, related=("sections",))
     if not total:
         return None
     url_for = (lambda o: f"/orders/{o.id}/") if access.office else (lambda o: f"/print/work-order/{o.id}/")
@@ -329,7 +334,7 @@ def search_invoices(terms, access, limit):
     total, rows = search_model(
         Invoice, terms, ["customer_name", "customer_phone", "customer_email", "customer_gstin", "customer_address",
                          "items__item_name", "items__description", "items__hsn_code", "items__reference"],
-        "customer_name", limit, order=("-number",), phone_fields=["customer_phone"], id_field="number",
+        "customer_name", limit, order=("-number",), phone_fields=["customer_phone"], id_field="code",
         related=("items",))
     editable = access.module_on("new_invoice")
     items = []
@@ -341,7 +346,7 @@ def search_invoices(terms, access, limit):
                     hint = "Item: " + join(line.item_name, f"HSN {line.hsn_code}" if line.hsn_code else "")
                     break
         tone = {"paid": "good", "pending": "warn"}.get(b.status, "")
-        items.append({"title": f"Invoice #{b.number} · {b.customer_name}",
+        items.append({"title": f"{b.code} · {b.customer_name}",
                       "sub": join(ddmmyyyy(b.date), inr(b.total), b.customer_phone),
                       "hint": hint, "badge": b.get_status_display(), "tone": tone,
                       "url": f"/billing/{b.number}/" if editable else f"/print/invoice/{b.number}/"})
@@ -354,14 +359,14 @@ def search_estimates(terms, access, limit):
     if not (access.office and access.module_on("estimate")):
         return None
     total, rows = search_model(Estimate, terms, ["party_name", "items__product_name"], "party_name", limit,
-                               order=("-id",), id_field="id", related=("items",))
+                               order=("-id",), id_field="code", related=("items",))
     items = []
     for e in rows:
         hint = ""
         if not terms.matches(e.party_name):
             line = next((i for i in e.items.all() if terms.matches(i.product_name)), None)
             hint = "Item: " + line.product_name if line else ""
-        items.append({"title": f"Estimate #{e.id} · {e.party_name}", "sub": join(ddmmyyyy(e.date), inr(e.total)),
+        items.append({"title": f"{e.code} · {e.party_name}", "sub": join(ddmmyyyy(e.date), inr(e.total)),
                       "hint": hint, "url": f"/billing/estimate/?open={e.id}"})
     return group("estimates", "Estimates", "i-quote", total, items, "/billing/estimate/") if total else None
 
@@ -376,13 +381,13 @@ def search_paper(terms, access, limit):
         PaperProduct, terms, ["family", "paper", "gsm", "unit", "note", "supplier__name", "supplier__place",
                               "supplier__phone", "supplier__address", *contacts],
         "paper", limit, order=("supplier__name", "family", "paper"),
-        phone_fields=["supplier__phone", *[c for c in contacts if c.endswith("phone")]],
+        phone_fields=["supplier__phone", *[c for c in contacts if c.endswith("phone")]], id_field="code",
         base=PaperProduct.objects.select_related("supplier"))
     items = []
     for p in rows:
         s = p.supplier
         title = " ".join(x.strip() for x in (p.family, p.paper) if x and x.strip()) or s.name
-        items.append({"title": title, "sub": join(s.name, s.place, p.gsm, p.unit, inr(p.cost) if p.cost else ""),
+        items.append({"title": title, "sub": join(p.code, s.name, s.place, p.gsm, p.unit, inr(p.cost) if p.cost else ""),
                       "hint": contact_hint(terms, s, 4) if not terms.matches(title, s.name) else "",
                       "url": f"/suppliers/paper/{p.id}/"})
     return group("paper", "Paper", "i-file", total, items, "/suppliers/paper/") if total else None
@@ -398,8 +403,8 @@ def search_suppliers(terms, access, limit, key):
         contacts = [f"contact{n}_{k}" for n in (1, 2) for k in ("name", "phone")]
         total, rows = search_model(InkSupplier, terms, [*common, "family", "colour", "unit", "note", *contacts],
                                    "name", limit, order=("name",),
-                                   phone_fields=["phone", "contact1_phone", "contact2_phone"], id_field="id")
-        items = [{"title": r.name, "sub": join(r.family, r.colour, r.unit, inr(r.avg_cost) if r.avg_cost else "",
+                                   phone_fields=["phone", "contact1_phone", "contact2_phone"], id_field="code")
+        items = [{"title": r.name, "sub": join(r.code, r.family, r.colour, r.unit, inr(r.avg_cost) if r.avg_cost else "",
                                                r.phone, r.place),
                   "hint": contact_hint(terms, r, 2) if not terms.matches(r.name) else "",
                   "url": f"/suppliers/ink/{r.id}/"} for r in rows]
@@ -409,15 +414,15 @@ def search_suppliers(terms, access, limit, key):
         total, rows = search_model(PrintingProvider, terms,
                                    [*common, "firm", "machine", "max_size", "min_size", "note", *contacts],
                                    "name", limit, order=("name",),
-                                   phone_fields=["phone", "contact1_phone", "contact2_phone"], id_field="id")
-        items = [{"title": r.name, "sub": join(r.firm, r.machine, r.phone, r.place),
+                                   phone_fields=["phone", "contact1_phone", "contact2_phone"], id_field="code")
+        items = [{"title": r.name, "sub": join(r.code, r.firm, r.machine, r.phone, r.place),
                   "hint": contact_hint(terms, r, 2) if not terms.matches(r.name) else "",
                   "url": f"/suppliers/printers/{r.id}/"} for r in rows]
         return (group("printers", "Printing Providers", "i-printer", total, items, "/suppliers/printers/")
                 if total else None)
     total, rows = search_model(MaterialSupplier, terms, [*common, "product_name", "unit"], "name", limit,
-                               order=("name",), phone_fields=["phone"], id_field="id")
-    items = [{"title": r.name, "sub": join(r.product_name, r.unit, inr(r.rate) if r.rate else "", r.phone, r.place),
+                               order=("name",), phone_fields=["phone"], id_field="code")
+    items = [{"title": r.name, "sub": join(r.code, r.product_name, r.unit, inr(r.rate) if r.rate else "", r.phone, r.place),
               "url": f"/suppliers/materials/{r.id}/"} for r in rows]
     return group("materials", "Materials", "i-box", total, items, "/suppliers/materials/") if total else None
 
@@ -440,9 +445,9 @@ def search_employees(terms, access, limit):
     if not (access.admin and access.module_on("employees")):
         return None
     total, rows = search_model(Employee, terms, ["name", "phone", "email", "department", "address", "user__username"],
-                               "name", limit, order=("name",), phone_fields=["phone"], id_field="id",
+                               "name", limit, order=("name",), phone_fields=["phone"], id_field="code",
                                base=Employee.objects.select_related("user"))
-    items = [{"title": e.name, "sub": join(e.department, e.user.username if e.user_id else "", e.phone, e.email),
+    items = [{"title": e.name, "sub": join(e.code, e.department, e.user.username if e.user_id else "", e.phone, e.email),
               "url": f"/employees/{e.id}/"} for e in rows]
     return group("employees", "Employees", "i-users", total, items, "/employees/") if total else None
 

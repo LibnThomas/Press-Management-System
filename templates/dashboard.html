@@ -26,7 +26,7 @@
       <div class="tile"><h3><svg width="20" height="20"><use href="#i-users"/></svg> Customer</h3>
         <ul><li><a href="/customers/">Customers</a></li><li><a href="/customers/new/">New Customer</a></li></ul></div>
       <div class="tile"><h3><svg width="20" height="20"><use href="#i-file"/></svg> Work Order</h3>
-        <ul><li><a href="/orders/new/">New Order</a></li><li><a href="/orders/list/">Consult Order</a></li><li><a href="/orders/new/?kind=magazine">Magazine</a></li></ul></div>
+        <ul><li><a href="/orders/new/">New Order</a></li><li><a href="/orders/list/">Consult Order</a></li><li><a href="/orders/tracker/">Order Tracker</a></li><li><a href="/orders/new/?kind=magazine">Magazine</a></li></ul></div>
       <div class="tile"><h3><svg width="20" height="20"><use href="#i-quote"/></svg> Quotes</h3>
         <ul><li><a href="/quotes/">Quotes List</a></li><li><a href="/orders/new/?quote=1">New Quote</a></li><li><a href="/orders/new/?kind=magazine&quote=1">Magazine Quote</a></li></ul></div>
       <div class="tile"><h3><svg width="20" height="20"><use href="#i-activity"/></svg> Production Monitor</h3>
@@ -70,16 +70,23 @@
     App.$('[data-k="pending_bills"]').textContent = d.pending_bills;
     App.$('[data-k="pending_amount"]').textContent = App.money(d.pending_amount);
     const n = d.notifications;
-    let html = '<li><span>Exceeded</span><span class="count ' + (n.exceeded ? "hot" : "") + '">' + n.exceeded + "</span></li>" +
-               '<li><span>Today</span><span class="count ' + (n.today ? "hot" : "") + '">' + n.today + "</span></li>" +
-               "<li><span>Tomorrow</span><span class=\"count\">" + n.tomorrow + "</span></li>";
-    n.upcoming.forEach((u) => { html += "<li><span>" + App.esc(u.label) + ' <span class="muted small">' + App.date(u.date) + '</span></span><span class="count">' + u.count + "</span></li>"; });
-    html += "<li><strong>Total Works</strong><span class=\"count\">" + n.total + "</span></li>";
+    // each row opens the Order Tracker with the same orders (active works, by delivery date)
+    const T = "/orders/tracker/?status=active&sort=delivery";
+    const row = (label, count, filter, hot) => "<li>" + (d.tracker ? '<a class="notice-link" href="' + T + filter + '">' : "") +
+      label + '<span class="count ' + (hot && count ? "hot" : "") + '">' + count + "</span>" + (d.tracker ? "</a>" : "") + "</li>";
+    let html = row("<span>Exceeded</span>", n.exceeded, "&due=overdue", true) +
+               row("<span>Today</span>", n.today, "&due=today", true) +
+               row("<span>Tomorrow</span>", n.tomorrow, "&due=tomorrow");
+    n.upcoming.forEach((u) => {
+      html += row("<span>" + App.esc(u.label) + ' <span class="muted small">' + App.date(u.date) + "</span></span>", u.count,
+                  "&from=" + encodeURIComponent(u.date) + "&to=" + encodeURIComponent(u.date));
+    });
+    html += row("<strong>Total Works</strong>", n.total, "");
     App.$("#notices").innerHTML = html;
     App.renderTable(App.$("#due"), {
       rows: d.due_soon, empty: "Nothing due today or overdue.",
       columns: [
-        { key: "id", label: "Order No" },
+        { key: "code", label: "Order No", cls: "nowrap" },
         { key: "customer_name", label: "Customer" },
         { key: "job_title", label: "Job Title" },
         { label: "Delivery", render: (r) => App.date(r.delivery_date) },

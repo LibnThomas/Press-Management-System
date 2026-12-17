@@ -7,7 +7,7 @@
   <div>
     <div class="card">
       <div class="card-title">Customer Details</div>
-      <dl class="kv" id="cust"><dt>ID</dt><dd>–</dd></dl>
+      <dl class="kv" id="cust"><dt>Order No</dt><dd>–</dd></dl>
     </div>
     <form class="card" id="form">
       <div class="card-title">Order Details</div>
@@ -38,7 +38,7 @@
   let current = null;
   function reset() {
     current = null;
-    App.$("#cust").innerHTML = "<dt>ID</dt><dd>–</dd>"; App.$("#ord").innerHTML = "<dt>Order Name</dt><dd>–</dd>";
+    App.$("#cust").innerHTML = "<dt>Order No</dt><dd>–</dd>"; App.$("#ord").innerHTML = "<dt>Order Name</dt><dd>–</dd>";
     ["#total", "#delivered", "#balance", "#now"].forEach((s) => App.$(s).value = "");
     App.$("#now").disabled = true; App.$("#submit").disabled = true; App.$("#history").innerHTML = "";
   }
@@ -46,7 +46,7 @@
     try {
       const d = await App.api("/api/deliveries/" + id + "/");
       current = d; const o = d.order, dl = d.delivery;
-      App.$("#cust").innerHTML = "<dt>Order / ID</dt><dd>" + o.id + "</dd><dt>Name</dt><dd>" + App.esc(o.customer_name) + "</dd><dt>Address</dt><dd>" +
+      App.$("#cust").innerHTML = "<dt>Order No</dt><dd>" + App.esc(o.code) + "</dd><dt>Name</dt><dd>" + App.esc(o.customer_name) + "</dd><dt>Address</dt><dd>" +
         App.esc(o.customer_address) + "</dd><dt>Phone No</dt><dd>" + App.esc(o.customer_phone) + "</dd>";
       App.$("#ord").innerHTML = "<dt>Order Name</dt><dd>" + App.esc(o.job_title) + "</dd><dt>Order Date</dt><dd>" + App.date(o.order_date) +
         "</dd><dt>Date of Delivery</dt><dd>" + App.date(o.delivery_date) + "</dd><dt>Status</dt><dd>" + App.badge(o.delivery_status, o.delivery_status_display) + "</dd>";
@@ -79,7 +79,7 @@
       const rows = await App.api("/api/deliveries/?search=" + encodeURIComponent(App.$("#search").value));
       App.renderTable(App.$("#table"), {
         rows, scroll: true, empty: "No orders are ready for delivery.",
-        columns: [{ key: "id", label: "ID" }, { key: "customer_name", label: "Name" }, { key: "job_title", label: "Order Name" },
+        columns: [{ key: "code", label: "Order No", cls: "nowrap" }, { key: "customer_name", label: "Name" }, { key: "job_title", label: "Order Name" },
           { key: "customer_phone", label: "Phone" }, { label: "Binding", render: (r) => App.badge(r.binding_status, r.binding_status_display) },
           { label: "Delivery", render: (r) => App.badge(r.delivery_status, r.delivery_status_display) }],
         onRowClick: (r) => select(r.id),

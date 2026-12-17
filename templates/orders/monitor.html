@@ -20,7 +20,7 @@
 <div class="grid" style="grid-template-columns: minmax(0,3fr) minmax(320px,2fr)">
   <div class="card">
     <div class="toolbar">
-      <input type="search" class="search" id="search" placeholder="Search order no, customer ID / name or job title">
+      <input type="search" class="search" id="search" placeholder="Search order no, customer no / name or job title">
       <button class="btn secondary" id="refresh">Refresh</button>
     </div>
     <div id="table"></div>
@@ -46,7 +46,7 @@
       App.renderTable(App.$("#table"), {
         rows: d.results, scroll: true, empty: "No work orders in this list.",
         columns: [
-          { key: "id", label: "Order No" },
+          { key: "code", label: "Order No", cls: "nowrap" },
           { label: "Customer", render: (r) => App.esc(r.customer_name) + (r.customer ? ' <span class="muted small">#' + r.customer + "</span>" : "") },
           { label: "Job Title", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") },
           { label: "Delivery Date", render: (r) => App.date(r.delivery_date) },
@@ -72,7 +72,7 @@
     try {
       const d = await App.api("/api/orders/" + id + "/progress/");
       const o = d.order;
-      let html = '<div class="card-title">Order No: ' + o.id + ' <span>' + App.badge(o.status, o.status_display) + "</span></div>" +
+      let html = '<div class="card-title">Order No: ' + App.esc(o.code) + ' <span>' + App.badge(o.status, o.status_display) + "</span></div>" +
         '<dl class="kv mb-2"><dt>Customer</dt><dd>' + App.esc(o.customer_name) + "</dd><dt>Job Title</dt><dd>" + App.esc(o.job_title) +
         "</dd><dt>Copies</dt><dd>" + o.copies + "</dd><dt>Delivery Date</dt><dd>" + App.date(o.delivery_date) + "</dd></dl>";
       if (d.finished_by_admin) html += '<p class="badge admin mb-1">This work is finished by Admin</p>';
@@ -86,7 +86,7 @@
           "</dd><dt>Remaining</dt><dd>" + dl.balance_copies + "</dd><dt>Last delivery</dt><dd>" + App.date(dl.last_delivered_on) + "</dd></dl>"
             : '<p class="muted small mb-0">Not delivered yet.</p>') + "</div>";
       html += '<div class="stage"><h4>Bill ' + App.badge(o.payment_status, o.payment_status_display) + "</h4>" +
-        (d.bill ? '<dl class="kv"><dt>Bill No</dt><dd><a href="/billing/' + d.bill.number + '/">' + d.bill.number + "</a></dd><dt>Bill Date</dt><dd>" +
+        (d.bill ? '<dl class="kv"><dt>Bill No</dt><dd><a href="/billing/' + d.bill.number + '/">' + App.esc(d.bill.code || d.bill.number) + "</a></dd><dt>Bill Date</dt><dd>" +
           App.date(d.bill.date) + "</dd><dt>Status</dt><dd>" + App.esc(d.bill.status) + "</dd></dl>" : '<p class="muted small mb-0">Not billed yet.</p>') + "</div></div>";
       html += '<div class="form-actions"><a class="btn secondary" target="_blank" href="/print/work-order/' + o.id + '/">Print</a>' +
         '<a class="btn secondary" href="/orders/' + o.id + '/">Open Order</a>' +

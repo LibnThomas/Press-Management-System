@@ -9,7 +9,7 @@
 <form id="form" class="card" autocomplete="off">
   <div class="card-title">Customer Details</div>
   <div class="grid grid-2">
-    <div class="field"><label>ID</label><input name="id" readonly></div>
+    <div class="field"><label>Customer No</label><input name="code" readonly></div>
     <div class="field"><label>Name *</label><input name="name" required></div>
     <div class="field span-2"><label>Address</label><textarea name="address" rows="3"></textarea></div>
     <div class="field"><label>Phone No</label><input name="phone" type="tel"></div>
@@ -46,7 +46,7 @@
   const reset = async () => {
     App.clearForm(form);
     const r = await App.api("/api/customers/next-id/");
-    form.elements["id"].value = r.next_id;
+    form.elements["code"].value = r.next_code;
     form.elements["name"].focus();
   };
   async function init() {
@@ -54,7 +54,7 @@
       if (id) {
         const c = await App.api("/api/customers/" + id + "/");
         App.fillForm(form, c);
-        App.$("#heading").textContent = "Customer " + c.id + " · " + c.name;
+        App.$("#heading").textContent = c.code + " · " + c.name;
         App.$("#save").textContent = "Update";
         App.$("#delete").classList.remove("hidden");
       } else { await reset(); }
@@ -70,7 +70,7 @@
         App.ok("The details have been updated successfully.");
       } else {
         const c = await App.api("/api/customers/", { method: "POST", data });
-        App.ok("Customer " + c.id + " has been added to the list.");
+        App.ok("Customer " + c.code + " has been added to the list.");
         await reset();
       }
     } catch (err) { App.fail(err); }

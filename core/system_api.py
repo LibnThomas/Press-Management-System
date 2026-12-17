@@ -23,8 +23,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .api_utils import IsAdminRole, error
-from .backups import (BackupError, backup_dir, check_dir, due_kinds, find_tools, is_postgres, list_backups,
-                      list_folders, make_backup, resolve_dir, resolve_file, restore_backup)
+from .backups import (BackupError, backup_dir, check_dir, delete_backup, due_kinds, find_tools, is_postgres,
+                      list_backups, list_folders, make_backup, resolve_dir, resolve_file, restore_backup, save_upload)
 from .master_api import IsMaster
 from .models import Subscription, SubscriptionLog, SystemConfig
 from .modules import is_master
@@ -213,6 +213,36 @@ class BackupsAPI(APIView):
         config.save(update_fields=["backup_dir", "monthly_backups", "yearly_backups"])
         data = _backup_status()
         data["detail"] = "Backup settings saved."
+        return Response(data)
+
+    def delete(self, request):
+        """Remove one backup file from the backup folder."""
+        try:
+            name = delete_backup(request.data.get("file") or request.GET.get("file"))
+        except (BackupError, OSError) as exc:
+            return error(str(exc))
+        data = _backup_status()
+        data["detail"] = f"Backup {name} deleted."
+        return Response(data)
+
+
+class BackupUploadAPI(APIView):
+    """A backup file chosen on the user's device: checked, then added to the list as "From a device"."""
+
+    permission_classes = [IsMaster]
+
+    def post(self, request):
+        upload = request.FILES.get("file")
+        if not upload:
+            return error("Choose the backup file first.")
+        try:
+            rel = save_upload(upload)
+        except (BackupError, OSError) as exc:
+            return error(str(exc))
+        data = _backup_status()
+        data["file"] = rel
+        data["detail"] = (f"{upload.name} was added to Backup files as {rel.rsplit('/', 1)[-1]} (From a device). "
+                          "Press Restore on it to restore it.")
         return Response(data)
 
 

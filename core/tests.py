@@ -75,10 +75,12 @@ class PressWorkflowTests(TestCase):
 
     def test_customer_ids_are_sequential_and_previewed(self):
         self.login("fiona")
-        nxt = self.client.get("/api/customers/next-id/").json()["next_id"]
+        nxt = self.client.get("/api/customers/next-id/").json()["next_code"]
         c = self.create_customer()
-        self.assertEqual(c["id"], nxt)
-        self.assertEqual(self.client.get("/api/customers/next-id/").json()["next_id"], nxt + 1)
+        self.assertEqual(c["code"], nxt)
+        self.assertRegex(c["code"], r"^CUS-\d{4}$")
+        n = int(nxt.split("-")[1])
+        self.assertEqual(self.client.get("/api/customers/next-id/").json()["next_code"], f"CUS-{n + 1:04d}")
         self.assertEqual(len(self.client.get("/api/customers/?search=mary").json()), 1)
 
     def test_full_order_lifecycle(self):
@@ -808,7 +810,8 @@ class GlobalSearchTests(TestCase):
         self.assertEqual(sorted(i["title"] for i in g["paper"]["items"]), ["A4 Manu paper", "Maplitho Manu A3"])
         self.assertIn("Paper Manu Sales", g["paper"]["items"][0]["sub"])
         self.assertEqual(g["orders"]["items"][0]["url"], f"/orders/{self.order.id}/")  # customer name on the order
-        self.assertEqual(g["quotes"]["items"][0]["title"], f"#{self.quote.id} Manu Calendar 2027")
+        self.assertEqual(g["quotes"]["items"][0]["title"], f"{self.quote.code} Manu Calendar 2027")
+        self.assertTrue(self.quote.code.startswith("QT-"))
         bill = g["invoices"]["items"][0]
         self.assertEqual(bill["url"], f"/billing/{self.bill.number}/")
         self.assertEqual(bill["hint"], "Item: Manu letter heads · HSN 4901")  # matched through a bill line
@@ -834,7 +837,7 @@ class GlobalSearchTests(TestCase):
         g = self.groups(self.search("manu a3"))
         self.assertEqual([i["title"] for i in g["paper"]["items"]], ["Maplitho Manu A3"])
         g = self.groups(self.search(str(self.bill.number)))  # a short number = the record with that number
-        self.assertEqual(g["invoices"]["items"][0]["title"], f"Invoice #{self.bill.number} · Alfa Traders")
+        self.assertEqual(g["invoices"]["items"][0]["title"], f"{self.bill.code} · Alfa Traders")
         self.assertTrue(self.search("ma")["too_short"])
         self.assertEqual(self.search("ma")["groups"], [])
 
@@ -957,3 +960,465 @@ class BackupFolderChoiceTests(TestCase):
         self.assertIn('id="dev-backup"', page)
         self.assertIn('id="browse"', page)
 
+
+class OrderTrackerTests(TestCase):
+    """Order Tracker: every filter, and the dashboard rows that link to it."""
+
+    def setUp(self):
+        from billing.models import InvoiceItem
+        self.admin = make_employee("boss", "Admin")
+        self.dtp = make_employee("dina", "DTP")
+        self.client = APIClient()
+        r = self.client.post("/api/auth/login/", {"username": "boss", "password": "pass1234"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        today = timezone.localdate()
+        self.today = today
+
+        def order(title, days, **extra):
+            return Order.objects.create(customer_name=extra.pop("customer_name", "Alfa Traders"), job_title=title,
+                                        delivery_date=today + timedelta(days=days) if days is not None else None, **extra)
+        self.late = order("Late Flyers", -3, status="processing", dtp_status="finished", printing_status="started")
+        self.due_today = order("Today Cards", 0)
+        self.due_tomorrow = order("Tomorrow Bills", 1, kind="magazine")
+        self.friday = order("Week Calendar", 3)
+        self.done = order("Done Posters", -10, status="finished", dtp_status="finished", printing_status="finished",
+                          binding_status="finished", delivery_status="finished", payment_status="finished")
+        self.part = order("Part Delivered", 5, customer_name="Manu Mohandas", delivery_status="partial")
+        Order.objects.create(customer_name="Alfa Traders", job_title="A Quote", is_quote=True, delivery_date=today)
+        bill = Invoice.objects.create(customer_name="Alfa Traders", total=Decimal("100"))
+        InvoiceItem.objects.create(invoice=bill, order=self.friday, item_name="Week Calendar", quantity=1, rate=100,
+                                   value=100, tax_percent=0, tax_amount=0, net_amount=100)
+
+    def ids(self, **params):
+        r = self.client.get("/api/orders/tracker/", params)
+        self.assertEqual(r.status_code, 200, r.content)
+        return [row["id"] for row in r.json()["results"]]
+
+    def test_dashboard_buckets_match_tracker_lists(self):
+        dash = self.client.get("/api/dashboard/").json()
+        n = dash["notifications"]
+        self.assertTrue(dash["tracker"])
+        self.assertEqual(len(self.ids(status="active", due="overdue")), n["exceeded"])
+        self.assertEqual(self.ids(status="active", due="overdue"), [self.late.id])
+        self.assertEqual(self.ids(status="active", due="today"), [self.due_today.id])
+        self.assertEqual(self.ids(status="active", due="tomorrow"), [self.due_tomorrow.id])
+        day = (self.today + timedelta(days=3)).isoformat()
+        self.assertEqual(self.ids(status="active", **{"from": day, "to": day}), [self.friday.id])
+        self.assertEqual(len(self.ids(status="active")), n["total"])
+        self.assertNotIn(self.done.id, self.ids(status="active"))
+
+    def test_stage_delivery_billing_kind_and_search_filters(self):
+        self.assertEqual(self.ids(dtp="finished", status="processing"), [self.late.id])
+        self.assertEqual(self.ids(printing="started"), [self.late.id])
+        self.assertEqual(self.ids(delivery="partial"), [self.part.id])
+        self.assertEqual(self.ids(billing="billed"), [self.friday.id])
+        self.assertEqual(self.ids(billing="paid"), [self.done.id])
+        self.assertNotIn(self.friday.id, self.ids(billing="unbilled"))
+        self.assertEqual(self.ids(kind="magazine"), [self.due_tomorrow.id])
+        self.assertEqual(self.ids(q="manu"), [self.part.id])
+        self.assertEqual(self.ids(status="finished"), [self.done.id])
+        self.assertEqual(len(self.ids()), 6)  # quotes are never listed
+
+    def test_sorting_order_dates_and_bad_values(self):
+        self.assertEqual(self.ids(sort="delivery")[:2], [self.done.id, self.late.id])
+        self.assertEqual(self.ids(sort="newest")[0], self.part.id)
+        self.assertEqual(self.ids(sort="oldest")[0], self.late.id)
+        today = self.today.isoformat()
+        self.assertEqual(len(self.ids(date="order", **{"from": today, "to": today})), 6)
+        self.assertEqual(len(self.ids(status="nonsense", dtp="x", **{"from": "not-a-date"})), 6)
+        row = self.client.get("/api/orders/tracker/", {"q": "Week"}).json()["results"][0]
+        self.assertTrue(row["invoice"])
+        late = self.client.get("/api/orders/tracker/", {"q": "Late"}).json()["results"][0]
+        self.assertTrue(late["overdue"])
+
+    def test_page_access_and_module_switch(self):
+        from accounts.models import MasterAccount
+        self.assertEqual(self.client.get("/orders/tracker/").status_code, 200)
+        self.assertContains(self.client.get("/"), 'href="/orders/tracker/"')
+        dtp = APIClient()
+        dtp.post("/api/auth/login/", {"username": "dina", "password": "pass1234"}, format="json")
+        self.assertEqual(dtp.get("/api/orders/tracker/").status_code, 403)
+        master = MasterAccount.objects.select_related("user").get().user
+        master.set_password("master-pass-1")
+        master.save()
+        m = APIClient()
+        m.post("/api/auth/login/", {"username": master.username, "password": "master-pass-1"}, format="json")
+        self.assertEqual(m.post("/api/master/modules/", {"key": "order_tracker", "enabled": False}, format="json").status_code, 200)
+        self.assertTrue(m.get("/api/dashboard/").json()["tracker"])  # master still gets the links
+        self.assertFalse(self.client.get("/api/dashboard/").json()["tracker"])
+        self.assertEqual(self.client.get("/api/orders/tracker/").status_code, 403)
+        self.assertEqual(self.client.get("/orders/tracker/").status_code, 403)
+
+
+class ErrorPagesTests(TestCase):
+    """The app's own pages when it can't be reached (service worker) and for errors."""
+
+    def test_service_worker_keeps_the_offline_page_and_logo(self):
+        r = self.client.get("/sw.js")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r["Content-Type"].startswith("application/javascript"))
+        self.assertEqual(r["Service-Worker-Allowed"], "/")
+        body = r.content.decode()
+        self.assertIn('const OFFLINE_URL = "/offline/";', body)
+        self.assertIn("img/logo.png", body)
+        self.assertIn("530", body)  # Cloudflare's "tunnel down" answer gets the app's page
+
+    def test_offline_page_needs_no_login_and_uses_the_theme_colour(self):
+        from core.models import SystemConfig
+        config = SystemConfig.get()
+        config.theme = "blue"
+        config.save()
+        r = self.client.get("/offline/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "We can't reach the system right now")
+        self.assertContains(r, "--e-primary: #1e63c4")
+        self.assertNotContains(r, "cloudflare")
+        self.assertNotContains(r, "{#")
+
+    def test_healthz(self):
+        r = self.client.get("/healthz")
+        self.assertEqual((r.status_code, r.content), (200, b"ok"))
+
+    def test_own_404_and_403_pages(self):
+        r = self.client.get("/no-such-page/")
+        self.assertEqual(r.status_code, 404)
+        self.assertContains(r, "Page not found", status_code=404)
+        self.assertContains(r, "Go to the dashboard", status_code=404)
+        nobody = get_user_model().objects.create_user(username="nobody", password="pass1234")
+        self.client.force_login(nobody)  # a login without a department
+        r = self.client.get("/customers/")
+        self.assertContains(r, "You can't open this page", status_code=403)
+
+    def test_500_page_renders_without_the_database_or_a_request(self):
+        from django.template.loader import render_to_string
+        html = render_to_string("500.html")
+        self.assertIn("Something went wrong", html)
+        self.assertIn("Press Management System", html)
+        self.assertIn("#8e24aa", html)  # default colours when nothing else is known
+
+
+
+class BillPaymentLinesTests(TestCase):
+    """Bill Payment: the add-line button sits below the lines, and empty lines are never saved or printed."""
+
+    def setUp(self):
+        self.admin = make_employee("boss", "Admin")
+        self.client = APIClient()
+        r = self.client.post("/api/auth/login/", {"username": "boss", "password": "pass1234"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_add_line_button_is_below_the_lines(self):
+        html = self.client.get("/billing/new/").content.decode()
+        self.assertIn('id="add-bar"', html)
+        self.assertIn("+ Add line", html)
+        self.assertNotIn("+ Add Row", html)
+        self.assertLess(html.index('<tbody id="rows">'), html.index('id="add-row"'))  # after the table, not in the header
+        self.assertIn("Empty lines are never saved or printed", html)
+
+    def test_printout_lists_saved_lines_only(self):
+        r = self.client.post("/api/invoices/", {"customer_name": "Walk-in"}, format="json")
+        self.assertIn(r.status_code, (200, 201), r.content)
+        number = r.json()["number"]
+        line = {"instant": True, "item_name": "Visiting Cards", "description": "", "hsn_code": "4911",
+                "quantity": "100", "rate": "2", "value": "200", "tax_percent": "18"}
+        r = self.client.post(f"/api/invoices/{number}/items/", line, format="json")
+        self.assertIn(r.status_code, (200, 201), r.content)
+        r = self.client.post(f"/api/invoices/{number}/save/", format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        html = self.client.get(f"/print/invoice/{number}/").content.decode()
+        self.assertEqual(html.count("Visiting Cards"), 1)
+        self.assertNotIn("Type to add a line", html)
+
+    def test_print_page_has_the_pieces_for_whole_pages(self):
+        r = self.client.post("/api/invoices/", {"customer_name": "Walk-in"}, format="json")
+        number = r.json()["number"]
+        line = {"instant": True, "item_name": "Bill book", "description": "", "hsn_code": "4911",
+                "quantity": "2", "rate": "150", "value": "300", "tax_percent": "12"}
+        self.client.post(f"/api/invoices/{number}/items/", line, format="json")
+        html = self.client.get(f"/print/invoice/{number}/?copy=original").content.decode()
+        self.assertIn("<thead><tr><th>Sl No</th>", html)  # headings repeat on every page
+        self.assertIn('data-value="300.00" data-tax="36.00" data-net="336.00"', html)  # for carried-forward totals
+        for piece in ('id="inv-slim"', 'id="inv-bf"', 'id="inv-cf"', 'id="inv-foot"', 'class="inv-end"'):
+            self.assertIn(piece, html)
+        self.assertIn('<span data-copy-label>Original for the Recipient</span>', html)  # copy name in the page footer
+        self.assertIn("PressPrint.fit", self.client.get(f"/print/invoice/{number}/").content.decode())
+
+
+class BackupDeleteAndUploadTests(TestCase):
+    """Backups: delete a file, and add a file from the user's device (.dump, .sql or .json) to the list."""
+
+    def setUp(self):
+        import tempfile
+
+        from accounts.models import MasterAccount
+        from core.models import SystemConfig
+        self.master = MasterAccount.objects.select_related("user").get().user
+        self.master.set_password("master-pass-1")
+        self.master.save()
+        make_employee("boss", "Admin")
+        self.client = APIClient()
+        self.folder = tempfile.mkdtemp(prefix="press_bk_up_test_")
+        config = SystemConfig.get()
+        config.backup_dir = self.folder
+        config.save()
+        self.client.post("/api/auth/login/", {"username": self.master.username, "password": "master-pass-1"}, format="json")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+    def upload(self, name, content):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return self.client.post("/api/master/backups/upload/", {"file": SimpleUploadedFile(name, content)}, format="multipart")
+
+    def leftovers(self):
+        import os
+        folder = os.path.join(self.folder, "uploaded")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def json_backup(self):
+        import os
+        from pathlib import Path
+        from unittest import mock
+
+        from core import backups
+        with mock.patch.object(backups, "find_tools", return_value={"tools": None, "server": 16}):
+            made = backups.make_backup("manual")
+        return Path(os.path.join(self.folder, made["file"])), made["file"]
+
+    def test_master_only(self):
+        self.client.logout()
+        self.client.post("/api/auth/login/", {"username": "boss", "password": "pass1234"}, format="json")
+        self.assertEqual(self.client.delete("/api/master/backups/", {"file": "manual/x.json"}, format="json").status_code, 403)
+        self.assertEqual(self.upload("a.json", b"[]").status_code, 403)
+
+    def test_delete_removes_the_file_and_cannot_escape_the_folder(self):
+        path, rel = self.json_backup()
+        for bad in ("../../etc/passwd", "manual/../../x.json", "/etc/passwd"):
+            self.assertEqual(self.client.delete("/api/master/backups/", {"file": bad}, format="json").status_code, 400, bad)
+        r = self.client.delete("/api/master/backups/", {"file": rel}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertFalse(path.exists())
+        self.assertEqual(r.json()["files"], [])
+        self.assertIn("deleted", r.json()["detail"])
+        r = self.client.delete("/api/master/backups/", {"file": rel}, format="json")  # already gone
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("not in the backup folder", r.json()["detail"])
+
+    def test_json_from_a_device_is_listed_not_restored(self):
+        from customers.models import Customer
+        Customer.objects.create(name="Still Here")
+        path, _ = self.json_backup()
+        r = self.upload("my backup (old laptop).json", path.read_bytes())
+        self.assertEqual(r.status_code, 200, r.content)
+        row = next(f for f in r.json()["files"] if f["kind"] == "uploaded")
+        self.assertEqual(row["kind_label"], "From a device")
+        self.assertTrue(row["file"].startswith("uploaded/press_backup_") and row["file"].endswith("_my-backup-old-laptop.json"), row)
+        self.assertEqual(row["format"], "JSON")
+        self.assertIn("Press Restore on it", r.json()["detail"])
+        self.assertTrue(Customer.objects.filter(name="Still Here").exists())  # nothing restored yet
+        self.assertEqual(self.client.get("/api/master/backups/download/?file=" + row["file"]).status_code, 200)
+
+    def test_files_that_cannot_be_used_are_refused_and_not_kept(self):
+        import gzip
+        header = b"--\n-- PostgreSQL database dump\n--\n\nSET statement_timeout = 0;\n"
+        tables = b"CREATE TABLE public.django_migrations (\n    id integer\n);\nCREATE TABLE public.billing_invoice (\n    number integer\n);\n"
+        cases = {
+            "notes.txt": (b"hello there", "not a backup the app can restore"),
+            "empty.dump": (b"", "empty"),
+            "x.sql.gz": (gzip.compress(header + tables), "compressed"),
+            "shell.sql": (header + b"\\! touch /tmp/press-test-pwned\n" + tables, "psql command"),
+            "other.sql": (header + b"CREATE TABLE public.shop (\n    id integer\n);\n", "not a dump of this app"),
+            "program.sql": (header + tables + b"COPY public.billing_invoice (number) FROM PROGRAM 'id';\n", "not part of this app"),
+            "func.sql": (header + tables + b"CREATE FUNCTION public.f() RETURNS int LANGUAGE sql AS 'select 1';\n", "not part of this app"),
+            "bad.json": (b'[{"no": "model"}]', "not a backup made by this app"),
+            "nousers.json": (b'[{"model": "core.customer", "pk": 1, "fields": {"name": "A"}}]', "no user accounts"),
+        }
+        for name, (content, message) in cases.items():
+            r = self.upload(name, content)
+            self.assertEqual(r.status_code, 400, name)
+            self.assertIn(message, r.json()["detail"], name)
+        self.assertEqual(self.leftovers(), [])
+        r = self.client.post("/api/master/backups/upload/", {}, format="multipart")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Choose the backup file", r.json()["detail"])
+
+    def test_plain_sql_rules(self):
+        """Owner / grant lines and pg_dump's guard lines are left out; table data is never read as commands."""
+        import tempfile
+        from pathlib import Path
+
+        from core.backups import _prepare_sql
+        sql = ("--\n-- PostgreSQL database dump\n--\n\\restrict abc123\nSET transaction_timeout = 0;\n"
+               "CREATE TABLE public.django_migrations (\n    id integer\n);\n"
+               "ALTER TABLE public.django_migrations OWNER TO someone_else;\n"
+               "CREATE TABLE public.billing_invoice (\n    number integer,\n    note text\n);\n"
+               "COPY public.billing_invoice (number, note) FROM stdin;\n1\t\\\\! not a command\n2\t\\N\n\\.\n"
+               "GRANT ALL ON SCHEMA public TO PUBLIC;\n\\unrestrict abc123\n")
+        src = Path(tempfile.mkdtemp()) / "x.sql"
+        src.write_text(sql, encoding="utf-8")
+        out = Path(src.parent) / "out.sql"
+        with open(out, "w", encoding="utf-8", newline="") as fh:
+            _prepare_sql(src, fh)
+        text = out.read_text(encoding="utf-8")
+        for gone in ("\\restrict", "\\unrestrict", "OWNER TO", "GRANT ", "transaction_timeout"):
+            self.assertNotIn(gone, text)
+        self.assertIn("1\t\\\\! not a command\n2\t\\N\n\\.\n", text)  # data lines kept exactly
+        self.assertIn("CREATE TABLE public.billing_invoice", text)
+
+    def test_real_pg_dump_files_are_accepted(self):
+        import os
+        import subprocess
+        import tempfile
+
+        from core.backups import _pg_env, find_tools, is_postgres
+        tools = find_tools(refresh=True)["tools"]
+        if not (is_postgres() and tools):
+            self.skipTest("pg_dump not available")
+        env, name = _pg_env()
+        tmp = tempfile.mkdtemp()
+        for fmt, ext, label in (("custom", "dump", "PostgreSQL"), ("plain", "sql", "SQL (pg_dump)")):
+            target = os.path.join(tmp, f"manual.{ext}")
+            subprocess.run([tools["pg_dump"], f"--format={fmt}", f"--file={target}", f"--dbname={name}"], env=env, check=True,
+                           capture_output=True)
+            with open(target, "rb") as fh:
+                r = self.upload(f"manual.{ext}", fh.read())
+            self.assertEqual(r.status_code, 200, r.content)
+            row = next(f for f in r.json()["files"] if f["kind"] == "uploaded" and f["file"].endswith(f".{ext}"))
+            self.assertIn("_manual", row["file"])
+            self.assertEqual(row["format"], label)
+
+
+class NumberingTests(TestCase):
+    """Record numbers (INV-0001, WO-0001, QT-0001, CUS-0001 …) and Master → Numbering."""
+
+    def setUp(self):
+        from accounts.models import MasterAccount
+        self.master = MasterAccount.objects.select_related("user").get().user
+        self.master.set_password("master-pass-1")
+        self.master.save()
+        self.admin = make_employee("boss", "Admin")
+        self.client = APIClient()
+        self.login("boss")
+
+    def login(self, username, password="pass1234"):
+        self.client.logout()
+        r = self.client.post("/api/auth/login/", {"username": username, "password": password}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def customer(self, name="Alfa Traders"):
+        r = self.client.post("/api/customers/", {"name": name}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+    def order(self, customer, quote=False):
+        r = self.client.post("/api/orders/", {"customer": customer["id"], "customer_name": customer["name"],
+                                               "job_title": "Calendar", "copies": 10, "rate": "5", "total": "50",
+                                               "is_quote": quote}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()
+
+    def test_every_kind_of_record_gets_its_number(self):
+        from billing.models import Estimate
+        from suppliers.models import InkSupplier, MaterialSupplier, PaperProduct, PaperSupplier, PrintingProvider
+        self.assertRegex(self.admin.code, r"^EMP-\d{4}$")
+        c = self.customer()
+        self.assertEqual(c["code"], "CUS-0001")
+        self.assertEqual(self.client.get("/api/customers/next-id/").json()["next_code"], "CUS-0002")
+        nxt = self.client.get("/api/orders/next-id/").json()
+        self.assertEqual((nxt["next_code"], nxt["next_quote_code"]), ("WO-0001", "QT-0001"))
+        wo1, qt1, wo2, qt2 = self.order(c), self.order(c, True), self.order(c), self.order(c, True)
+        # quotes have their own series: no gaps in either
+        self.assertEqual([wo1["code"], qt1["code"], wo2["code"], qt2["code"]], ["WO-0001", "QT-0001", "WO-0002", "QT-0002"])
+        self.assertEqual(wo1["customer_code"], "CUS-0001")
+        self.assertEqual(Estimate.objects.create(party_name="X").code, "EST-0001")
+        sup = PaperSupplier.objects.create(name="Paper House")
+        self.assertEqual((sup.code, PaperProduct.objects.create(supplier=sup, family="Art", paper="A4").code), ("PAP-0001", "PPR-0001"))
+        self.assertEqual(InkSupplier.objects.create(name="Ink Co").code, "INK-0001")
+        self.assertEqual(PrintingProvider.objects.create(name="Press One").code, "PRN-0001")
+        self.assertEqual(MaterialSupplier.objects.create(name="Glue Co").code, "MAT-0001")
+        # a bill: INV number, an order line shows the order's number, an instant line gets CP-0001
+        inv = self.client.post("/api/invoices/", {"customer": c["id"], "customer_name": c["name"]}, format="json").json()
+        self.assertEqual(inv["code"], "INV-0001")
+        line = {"item_name": "Calendar", "hsn_code": "4911", "quantity": "10", "rate": "5", "value": "50", "tax_percent": "12"}
+        r = self.client.post(f"/api/invoices/{inv['number']}/items/", dict(line, order=wo1["id"]), format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        r = self.client.post(f"/api/invoices/{inv['number']}/items/", dict(line, instant=True), format="json")
+        refs = [i["reference"] for i in r.json()["invoice"]["items"]]
+        self.assertEqual(refs, ["WO-0001", "CP-0001"])
+        page = self.client.get(f"/print/invoice/{inv['number']}/").content.decode()
+        self.assertIn("Invoice No: <strong>INV-0001</strong>", page)
+        self.assertIn("Order: WO-0001", page)
+
+    def test_a_placed_quote_gets_a_work_order_number(self):
+        c = self.customer()
+        self.order(c)
+        quote = self.order(c, True)
+        r = self.client.put(f"/api/orders/{quote['id']}/", {"customer_name": c["name"], "job_title": "Calendar",
+                                                            "is_quote": False}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual((r.json()["code"], r.json()["quote_code"]), ("WO-0002", "QT-0001"))
+        page = self.client.get(f"/print/work-order/{quote['id']}/").content.decode()
+        self.assertIn("Work Order No: WO-0002", page)
+        self.assertIn("from quote QT-0001", page)
+        self.assertEqual(self.client.get("/api/orders/?search=QT-0001").json()["results"][0]["code"], "WO-0002")
+
+    def test_typed_numbers_find_records(self):
+        c = self.customer("Manu Mohandas")
+        wo = self.order(c)
+        for typed in ("CUS-0001", "cus1", "0001", "1"):
+            rows = self.client.get("/api/customers/?search=" + typed).json()
+            self.assertEqual([x["code"] for x in rows], ["CUS-0001"], typed)
+        for typed in ("WO-0001", "wo1", "1"):
+            self.assertEqual(self.client.get("/api/orders/tracker/?q=" + typed).json()["results"][0]["id"], wo["id"], typed)
+        g = {x["key"]: x for x in self.client.get("/api/search/?q=wo-0001").json()["groups"]}
+        self.assertEqual(g["orders"]["items"][0]["title"], "WO-0001 Calendar")
+        self.assertEqual(self.client.get("/api/customers/?search=INV-0001").json(), [])  # another series' prefix
+
+    def test_master_changes_apply_to_new_records_only(self):
+        c1 = self.customer()
+        self.assertEqual(self.client.get("/api/master/numbering/").status_code, 403)
+        self.login(self.master.username, "master-pass-1")
+        series = self.client.get("/api/master/numbering/").json()["series"]
+        row = next(s for s in series if s["key"] == "customer")
+        self.assertEqual((row["prefix"], row["next_code"], row["highest"]), ("CUS", "CUS-0002", 1))
+        bad = [
+            ({"prefix": "1AB"}, "must start with a letter"),
+            ({"prefix": "TOOLONGXX"}, "1 to 8"),
+            ({"digits": 9}, "digits must be 3 to 6"),
+            ({"next_number": 1}, "more than 1"),
+            ({"prefix": "INV"}, "same prefix"),  # the invoices already use INV
+            ({"separator": "#"}, "choose -, / or no separator"),
+        ]
+        for change, message in bad:
+            data = dict(row, **change)
+            send = [data] + ([next(s for s in series if s["key"] == "invoice")] if change.get("prefix") == "INV" else [])
+            r = self.client.put("/api/master/numbering/", {"series": send}, format="json")
+            self.assertEqual(r.status_code, 400, change)
+            self.assertIn(message, r.json()["detail"], change)
+        r = self.client.put("/api/master/numbering/", {"series": [dict(row, prefix="cust", separator="/", digits=5, next_number=100)]},
+                            format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn("existing numbers stay", r.json()["detail"])
+        self.login("boss")
+        c2 = self.customer("Beta")
+        self.assertEqual(c2["code"], "CUST/00100")
+        self.assertEqual(self.client.get(f"/api/customers/{c1['id']}/").json()["code"], "CUS-0001")  # old one unchanged
+        self.assertEqual(self.client.get("/api/customers/?search=100").json()[0]["code"], "CUST/00100")
+
+    def test_numbers_for_records_from_an_old_backup(self):
+        """Records restored from a backup made before the numbering get numbers; CP12 becomes CP-0012."""
+        from billing.models import Invoice, InvoiceItem
+        from core import numbering
+        from customers.models import Customer
+        c = self.customer()
+        inv = Invoice.objects.create(customer_name="Old")
+        item = InvoiceItem.objects.create(invoice=inv, reference="CP12", item_name="x", quantity=1, rate=1, value=1)
+        Customer.objects.filter(pk=c["id"]).update(code=None)
+        Invoice.objects.filter(pk=inv.pk).update(code=None)
+        numbering.fill_missing()
+        self.assertEqual(Customer.objects.get(pk=c["id"]).code, f"CUS-{c['id']:04d}")
+        self.assertEqual(Invoice.objects.get(pk=inv.pk).code, f"INV-{inv.pk:04d}")
+        item.refresh_from_db()
+        self.assertEqual(item.reference, "CP-0012")
+        self.assertEqual(numbering.peek("instant"), "CP-0013")  # the series moved past the restored one

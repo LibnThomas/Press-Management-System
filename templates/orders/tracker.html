@@ -1,0 +1,225 @@
+{% extends "base.html" %}
+{% block title %}Order Tracker{% endblock %}
+{% block page_title %}Order Tracker{% endblock %}
+{% block head %}
+<style>
+  .tr-quick { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .8rem; }
+  .tr-quick button { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 99px; padding: .3rem .85rem;
+    font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+  .tr-quick button:hover { border-color: var(--primary); }
+  .tr-quick button.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .tr-quick button.hot.on { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .tr-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: .6rem .8rem; margin-bottom: .9rem; }
+  .tr-head { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .6rem; }
+  .tr-count { font-weight: 700; }
+  .tr-chips { display: flex; gap: .35rem; flex-wrap: wrap; }
+  .tr-chip { display: inline-flex; align-items: center; gap: .15rem; padding: .12rem .2rem .12rem .65rem; border-radius: 99px;
+    background: var(--primary-50); color: var(--primary-700); font-size: .78rem; font-weight: 600; }
+  .tr-chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 1rem; line-height: 1; padding: .1rem .35rem; border-radius: 50%; }
+  .tr-chip button:hover { background: rgba(0, 0, 0, .08); }
+  .tr-toggle { display: none; }
+  .cell-sub { display: block; font-size: .78rem; color: var(--muted); }
+  .st { display: inline-block; padding: .08rem .5rem; border-radius: 99px; font-size: .72rem; font-weight: 650; white-space: nowrap; background: #eceef4; color: #474b5e; }
+  .st.pending, .st.unbilled { background: var(--warning-50); color: var(--warning); }
+  .st.started, .st.partial, .st.billed { background: var(--info-50); color: var(--info); }
+  .st.finished, .st.paid { background: var(--success-50); color: var(--success); }
+  .late { color: var(--danger); font-weight: 700; }
+  @media (max-width: 640px) {
+    .tr-toggle { display: inline-flex; }
+    .tr-filters.closed { display: none; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Order Tracker</h1><div class="muted">Every work order, filtered by date, status and stage.</div></div>
+  <div class="actions"><a class="btn" href="/orders/new/">+ New Order</a></div>
+</div>
+<div class="card">
+  <div class="toolbar">
+    <input type="search" class="search" id="q" placeholder="Search by order no., customer, phone or job" aria-label="Search orders">
+    <button class="btn secondary tr-toggle" type="button" id="toggle" aria-expanded="false" aria-controls="filters">Filters <span id="nfilters"></span></button>
+    <button class="btn secondary" type="button" id="clear">Clear</button>
+  </div>
+  <div class="tr-quick" id="quick" role="group" aria-label="Quick filters">
+    <button type="button" class="hot" data-due="overdue">Exceeded</button>
+    <button type="button" data-due="today">Today</button>
+    <button type="button" data-due="tomorrow">Tomorrow</button>
+    <button type="button" data-due="week">Next 7 days</button>
+    <button type="button" data-active>All active</button>
+  </div>
+  <form class="tr-filters closed" id="filters" autocomplete="off">
+    <div class="field"><label for="f-status">Order status</label>
+      <select id="f-status" name="status"><option value="">Any</option><option value="active">Active (not finished)</option>
+        <option value="pending">Not started</option><option value="processing">In progress</option>
+        <option value="finished">Finished</option><option value="admin">Finished by Admin</option></select></div>
+    <div class="field"><label for="f-date">Date</label>
+      <select id="f-date" name="date"><option value="delivery">Delivery date</option><option value="order">Order date</option></select></div>
+    <div class="field"><label for="f-from">From</label><input type="date" id="f-from" name="from"></div>
+    <div class="field"><label for="f-to">To</label><input type="date" id="f-to" name="to"></div>
+    <div class="field"><label for="f-dtp">DTP</label>
+      <select id="f-dtp" name="dtp"><option value="">Any</option><option value="pending">Pending</option><option value="started">Started</option><option value="finished">Finished</option></select></div>
+    <div class="field"><label for="f-printing">Printing</label>
+      <select id="f-printing" name="printing"><option value="">Any</option><option value="pending">Pending</option><option value="started">Started</option><option value="finished">Finished</option></select></div>
+    <div class="field"><label for="f-binding">Binding</label>
+      <select id="f-binding" name="binding"><option value="">Any</option><option value="pending">Pending</option><option value="started">Started</option><option value="finished">Finished</option></select></div>
+    <div class="field"><label for="f-delivery">Delivery</label>
+      <select id="f-delivery" name="delivery"><option value="">Any</option><option value="pending">Not delivered</option>
+        <option value="partial">Some copies delivered</option><option value="finished">Delivered</option></select></div>
+    <div class="field"><label for="f-billing">Billing</label>
+      <select id="f-billing" name="billing"><option value="">Any</option><option value="unbilled">Not billed</option>
+        <option value="billed">Billed, awaiting payment</option><option value="paid">Paid</option></select></div>
+    <div class="field"><label for="f-kind">Type</label>
+      <select id="f-kind" name="kind"><option value="">Any</option><option value="standard">Work order</option><option value="magazine">Magazine</option></select></div>
+    <div class="field"><label for="f-sort">Sort by</label>
+      <select id="f-sort" name="sort"><option value="newest">Newest order first</option><option value="oldest">Oldest order first</option>
+        <option value="delivery">Delivery date, soonest first</option><option value="-delivery">Delivery date, latest first</option></select></div>
+  </form>
+  <div class="tr-head"><span class="tr-count" id="count" role="status">Loading…</span><div class="tr-chips" id="chips"></div></div>
+  <div id="table"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  // The filters live in the address (e.g. ?status=active&due=today), so the dashboard can link
+  // straight to a filtered list and a filtered list can be bookmarked or shared.
+  const KEYS = ["q", "status", "due", "date", "from", "to", "dtp", "printing", "binding", "delivery", "billing", "kind", "sort"];
+  const form = App.$("#filters"), q = App.$("#q");
+  const state = {};
+  const P = App.params();
+  KEYS.forEach((k) => { state[k] = P.get(k) || ""; });
+  if (!state.sort) state.sort = state.due || state.status === "active" ? "delivery" : "newest";
+
+  const LABEL = {
+    status: { active: "Active", pending: "Not started", processing: "In progress", finished: "Finished", admin: "Finished by Admin" },
+    due: { overdue: "Delivery exceeded", today: "Delivery today", tomorrow: "Delivery tomorrow", week: "Delivery in the next 7 days" },
+    stage: { pending: "pending", started: "started", finished: "finished" },
+    section: { dtp: "DTP", printing: "Printing", binding: "Binding" },
+    delivery: { pending: "Not delivered", partial: "Some copies delivered", finished: "Delivered" },
+    billing: { unbilled: "Not billed", billed: "Billed, awaiting payment", paid: "Paid" },
+    kind: { standard: "Work orders", magazine: "Magazines" },
+  };
+  const STAGE = { pending: "Pending", started: "Started", finished: "Done" };
+  const DELIVERY = { pending: "Pending", partial: "Part", finished: "Delivered" };
+
+  function day(iso) {
+    const d = new Date(iso + "T00:00:00");
+    return isNaN(d) ? App.date(iso) : d.toLocaleDateString("en-GB", { weekday: "long" }) + " " + App.date(iso);
+  }
+  function controls() {
+    KEYS.forEach((k) => {
+      const c = k === "q" ? q : form.elements[k];
+      if (c) c.value = state[k] || (k === "date" ? "delivery" : "");
+    });
+    if (state.due) { form.elements.from.value = ""; form.elements.to.value = ""; form.elements.date.value = "delivery"; }
+    App.$$("#quick button").forEach((b) => b.classList.toggle("on", b.hasAttribute("data-active")
+      ? state.status === "active" && !state.due && !state.from && !state.to
+      : state.due === b.dataset.due));
+  }
+  function chips() {
+    const out = [];
+    if (state.q) out.push(["q", "“" + state.q + "”"]);
+    if (LABEL.status[state.status]) out.push(["status", LABEL.status[state.status]]);
+    if (LABEL.due[state.due]) out.push(["due", LABEL.due[state.due]]);
+    else if (state.from || state.to) {
+      const what = state.date === "order" ? "Ordered " : "Delivery ";
+      const when = state.from && state.to
+        ? (state.from === state.to ? day(state.from) : App.date(state.from) + " to " + App.date(state.to))
+        : state.from ? "from " + App.date(state.from) : "until " + App.date(state.to);
+      out.push(["dates", what + when]);
+    }
+    ["dtp", "printing", "binding"].forEach((s) => { if (LABEL.stage[state[s]]) out.push([s, LABEL.section[s] + " " + LABEL.stage[state[s]]]); });
+    if (LABEL.delivery[state.delivery]) out.push(["delivery", LABEL.delivery[state.delivery]]);
+    if (LABEL.billing[state.billing]) out.push(["billing", LABEL.billing[state.billing]]);
+    if (LABEL.kind[state.kind]) out.push(["kind", LABEL.kind[state.kind]]);
+    App.$("#chips").innerHTML = out.map(([k, t]) => '<span class="tr-chip">' + App.esc(t) +
+      '<button type="button" data-clear="' + k + '" aria-label="Remove filter ' + App.esc(t) + '" title="Remove">&times;</button></span>').join("");
+    const n = out.filter(([k]) => k !== "q").length;
+    App.$("#nfilters").textContent = n ? "(" + n + ")" : "";
+  }
+  function query() {
+    const sp = new URLSearchParams();
+    KEYS.forEach((k) => { if (state[k] && !(k === "date" && state[k] === "delivery")) sp.set(k, state[k]); });
+    return sp.toString();
+  }
+  function status(value, names) { return '<span class="st ' + App.esc(value) + '">' + App.esc(names[value] || value || "") + "</span>"; }
+  function billing(r) {
+    if (r.payment_status === "finished") return status("paid", { paid: "Paid" });
+    if (r.invoice) return '<span class="st billed">' + App.esc(r.invoice_code || r.invoice) + "</span>";
+    return status("unbilled", { unbilled: "Not billed" });
+  }
+  let seq = 0;
+  async function load() {
+    const mine = ++seq, qs = query();
+    history.replaceState(null, "", "/orders/tracker/" + (qs ? "?" + qs : ""));
+    chips();
+    try {
+      const d = await App.api("/api/orders/tracker/" + (qs ? "?" + qs : ""));
+      if (mine !== seq) return;
+      App.$("#count").textContent = d.total + (d.total === 1 ? " order" : " orders") +
+        (d.shown < d.total ? " (showing the first " + d.shown + ")" : "");
+      App.renderTable(App.$("#table"), {
+        rows: d.results, empty: "No orders match these filters.",
+        columns: [
+          { key: "code", label: "Order No", cls: "nowrap" },
+          { label: "Job", render: (r) => App.esc(r.job_title) + (r.kind === "magazine" ? " " + App.badge("magazine", "Magazine") : "") +
+            '<span class="cell-sub">' + App.esc([r.customer_name, r.customer_phone].filter(Boolean).join(" · ")) + "</span>" },
+          { label: "Ordered", cls: "nowrap", render: (r) => App.date(r.order_date) },
+          { label: "Delivery", cls: "nowrap", render: (r) => !r.delivery_date ? "–"
+            : r.overdue ? '<span class="late" title="Delivery date exceeded">' + App.date(r.delivery_date) + "</span>" : App.date(r.delivery_date) },
+          { label: "Copies", num: true, render: (r) => r.copies || "" },
+          { label: "DTP", render: (r) => status(r.dtp_status, STAGE) },
+          { label: "Printing", render: (r) => status(r.printing_status, STAGE) },
+          { label: "Binding", render: (r) => status(r.binding_status, STAGE) },
+          { label: "Delivered", render: (r) => status(r.delivery_status, DELIVERY) },
+          { label: "Billing", render: billing },
+          { label: "Status", render: (r) => App.badge(r.status, r.status_display) },
+          { label: "", render: (r) => '<div class="row-actions"><a class="btn sm secondary" target="_blank" href="/print/work-order/' + r.id +
+            '/">Print</a><a class="btn sm" href="/orders/' + r.id + '/">Open</a></div>' },
+        ],
+        onRowClick: (r) => { window.location = "/orders/" + r.id + "/"; },
+      });
+    } catch (err) {
+      if (mine === seq) { App.$("#count").textContent = ""; App.fail(err); }
+    }
+  }
+
+  form.addEventListener("submit", (e) => e.preventDefault());
+  form.addEventListener("change", (e) => {
+    const k = e.target.name;
+    if (!k) return;
+    state[k] = e.target.value;
+    if (k === "from" || k === "to" || k === "date") state.due = "";
+    controls(); load();
+  });
+  q.addEventListener("input", App.debounce(() => { state.q = q.value.trim(); load(); }, 250));
+  App.$("#quick").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const on = b.classList.contains("on");
+    state.due = ""; state.from = ""; state.to = ""; state.date = "";
+    if (b.dataset.due && !on) state.due = b.dataset.due;
+    if (!on) { state.status = "active"; state.sort = "delivery"; } else if (b.hasAttribute("data-active")) state.status = "";
+    controls(); load();
+  });
+  App.$("#chips").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-clear]");
+    if (!b) return;
+    const k = b.dataset.clear;
+    if (k === "dates") { state.from = ""; state.to = ""; } else state[k] = "";
+    controls(); load();
+  });
+  App.$("#clear").addEventListener("click", () => {
+    KEYS.forEach((k) => { state[k] = ""; });
+    state.sort = "newest";
+    controls(); load();
+  });
+  App.$("#toggle").addEventListener("click", (e) => {
+    const open = !form.classList.toggle("closed");
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+  });
+  controls(); load();
+})();
+</script>
+{% endblock %}

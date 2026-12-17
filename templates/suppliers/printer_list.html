@@ -23,11 +23,11 @@
     try {
       const q = "?firm=" + encodeURIComponent(App.$("#firm").value) + "&machine=" + encodeURIComponent(App.$("#machine").value) + "&search=" + encodeURIComponent(App.$("#search").value);
       const rows = await App.api("/api/suppliers/printers/" + q);
-      const del = App.rowDelete({ what: "printing provider", name: (r) => r.name, id: (r) => r.id,
+      const del = App.rowDelete({ what: "printing provider", name: (r) => r.name, id: (r) => r.code,
         url: (r) => "/api/suppliers/printers/" + r.id + "/", done: load });
       App.renderTable(App.$("#table"), {
         rows, empty: "No printing providers found.", onAction: del.onAction,
-        columns: [{ key: "id", label: "ID" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "firm", label: "Firm" },
+        columns: [{ key: "code", label: "No", cls: "nowrap" }, { key: "name", label: "Name" }, { key: "phone", label: "Phone" }, { key: "firm", label: "Firm" },
           { key: "machine", label: "Machine" }, { key: "max_size", label: "Max Size" }, { key: "min_size", label: "Min Size" },
           { label: "0001-1000", render: (r) => rate(r, 1) }, { label: "1001-5000", render: (r) => rate(r, 2) }, { label: "5001-10000", render: (r) => rate(r, 3) },
           { label: "10001-20000", render: (r) => rate(r, 4) }, { label: "20000 +", render: (r) => rate(r, 5) }, { key: "note", label: "Description" }, del.column],

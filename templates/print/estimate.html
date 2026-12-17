@@ -1,15 +1,15 @@
 {% extends "print/base_print.html" %}
-{% block doc_title %}Estimate {{ estimate.id }}{% endblock %}
+{% block doc_title %}Estimate {{ estimate.code|default:estimate.id }}{% endblock %}
 {% block doc_summary %}
   <div class="doc-type">Estimate</div>
-  <div class="doc-title">Estimate No {{ estimate.id }}</div>
+  <div class="doc-title">Estimate No {{ estimate.code|default:estimate.id }}</div>
   <div class="doc-sub">{{ estimate.party_name }}<br>{{ estimate.date|date:"d-m-Y" }}</div>
 {% endblock %}
 {% block cancel_url %}/billing/estimate/{% endblock %}
 {% block body %}
 <h2 class="center" style="margin:6px 0">Billing Instruction</h2>
 <table>
-  <tr><td>Party Name: <strong>{{ estimate.party_name }}</strong></td><td class="num">Date: <strong>{{ estimate.date|date:"d-m-Y" }}</strong></td></tr>
+  <tr><td>Party Name: <strong>{{ estimate.party_name }}</strong></td><td class="num">Estimate No: <strong>{{ estimate.code|default:estimate.id }}</strong> · Date: <strong>{{ estimate.date|date:"d-m-Y" }}</strong></td></tr>
 </table><br>
 <table>
   <tr><th>Sl No</th><th>Item</th><th class="num">QTY</th><th class="num">Rate</th><th class="num">Amount</th></tr>
